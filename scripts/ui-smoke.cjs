@@ -18,6 +18,8 @@ app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
 let nextResponse, pauseStream;
 let quizData;
+let codeFileSelection = null,
+  codeAttachment;
 const load = (file) => import(pathToFileURL(join(root, "dist", file)).href);
 const instructions = [];
 const generationOptions = [];
@@ -110,6 +112,7 @@ app
     );
     const { Store } = await load("database.js");
     const { Learning } = await load("learning.js");
+    const { readCodeFile, importMaterial } = await load("materials.js");
     store = new Store(join(temp, "test.sqlite"));
     store.setting("model", "fixture-model");
     const connection = {
@@ -264,7 +267,12 @@ app
             );
             break;
           case "normalAttach":
-            result = [attachment];
+            result = [codeAttachment ?? attachment];
+            break;
+          case "codeFile":
+            result = codeFileSelection
+              ? await readCodeFile(codeFileSelection)
+              : null;
             break;
           case "chat":
             result = await learning.chat(
@@ -957,6 +965,242 @@ app
     await click('[aria-label="Close quiz"]');
     console.info(
       "PASS: interactive A-D quiz, hidden answers, wrong/correct feedback, keyboard focus/Enter next, persisted resume, score/mistake review, written code feedback, natural-language Normal Chat quiz and unchanged lesson progress",
+    );
+    // Explain-code actions must use the current conversation, preserve drafts,
+    // and never route source comments containing quiz requests into practice.
+    const explanationChat = store.normalSnapshot().conversation.id;
+    const explanationCount = store.normalMessages(explanationChat).length;
+    const explanationProgress = store.snapshot().lessons;
+    const explanationCode =
+      "\nclass Výpočet {\n  // Give me 2 questions\n  static int Double(int n) => n * 2;\n}\n" +
+      "// Complete source file\n".repeat(650);
+    const csPath = join(temp, "Program.cs");
+    writeFileSync(
+      csPath,
+      Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from(explanationCode, "utf16le"),
+      ]),
+    );
+    const importedCode = await importMaterial(csPath, join(temp, "materials"));
+    codeAttachment = {
+      name: importedCode.name,
+      kind: importedCode.kind,
+      text: importedCode.text,
+      images: [],
+    };
+    await fill(".normal-composer textarea", "Keep my unsent question");
+    await textButton("Attach");
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.normal-composer .attachment-chip').textContent.trim()",
+      ),
+      "Program.cs",
+    );
+    const openExplanation = ".normal-composer .text-button";
+    await click(openExplanation);
+    await waitFor("document.activeElement?.id === 'explanation-code'");
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.code-explanation-dialog button[type=submit]').disabled",
+      ),
+      true,
+    );
+    await fill("#explanation-code", "x".repeat(60001));
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.code-explanation-dialog button[type=submit]').disabled",
+      ),
+      true,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('#explanation-code').value.length",
+      ),
+      60001,
+    );
+    await fill("#explanation-code", explanationCode);
+    await fill("#explanation-level", "detailed");
+    // Picker cancellation and file errors must preserve the existing code.
+    await click(".code-file-import");
+    await waitFor("!document.querySelector('.code-file-import').disabled");
+    assert.equal(
+      await evaluate("document.querySelector('#explanation-code').value"),
+      explanationCode,
+    );
+    const badCodePath = join(temp, "Empty.cs");
+    writeFileSync(badCodePath, "");
+    codeFileSelection = badCodePath;
+    await click(".code-file-import");
+    await waitFor(
+      "!!document.querySelector('.code-explanation-dialog [role=alert]')",
+    );
+    assert.equal(
+      await evaluate("document.querySelector('#explanation-code').value"),
+      explanationCode,
+    );
+    codeFileSelection = csPath;
+    await click(".code-file-import");
+    await waitFor(
+      "document.querySelector('.code-file-name')?.textContent === 'Program.cs' && !document.querySelector('.code-file-import').disabled",
+    );
+    assert.equal(
+      await evaluate("document.querySelector('#explanation-code').value"),
+      explanationCode,
+    );
+    assert.equal(
+      await evaluate(
+        "!!document.querySelector('.code-explanation-dialog [role=alert]')",
+      ),
+      false,
+    );
+    await fill("#explanation-focus", "Why return this value?");
+    for (const [width, height, zoom] of [
+      [1366, 768, 1.5],
+      [600, 700, 1],
+    ]) {
+      window.setContentSize(width, height);
+      window.webContents.setZoomFactor(zoom);
+      const bounds = await evaluate(
+        "(()=>{const d=document.querySelector('.code-explanation-dialog'),r=d.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight,overflow:d.scrollWidth>d.clientWidth+1};})()",
+      );
+      assert.ok(
+        bounds.left >= 0 &&
+          bounds.right <= bounds.width + 1 &&
+          bounds.top >= 0 &&
+          bounds.bottom <= bounds.height + 1 &&
+          !bounds.overflow,
+        JSON.stringify(bounds),
+      );
+    }
+    window.setContentSize(1440, 940);
+    window.webContents.setZoomFactor(1);
+    await evaluate(
+      "document.querySelector('.code-explanation-dialog button[type=submit]').focus()",
+    );
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Tab" });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Tab" });
+    // Chromium may include the scrollable dialog itself as a focus stop.
+    await waitFor(
+      "document.activeElement !== document.querySelector('.code-explanation-dialog button[type=submit]')",
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.code-explanation-dialog').contains(document.activeElement)",
+      ),
+      true,
+    );
+    if (
+      await evaluate(
+        "document.activeElement === document.querySelector('.code-explanation-dialog')",
+      )
+    ) {
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Tab" });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Tab" });
+    }
+    await waitFor(
+      "document.activeElement === document.querySelector('.code-file-import')",
+    );
+    nextResponse =
+      "## Purpose\n\nDouble a number.\n\n### Transform the input (lines 2–5)\n\n```csharp\n" +
+      explanationCode +
+      "```\n\n## Manual walkthrough\n\nFor n = 3, the expected result is 6. The code was not executed.";
+    await click(".code-explanation-dialog button[type=submit]");
+    await waitFor(
+      `!document.querySelector('.code-explanation-dialog') && !document.querySelector('.normal-messages .spin') && document.querySelectorAll('.normal-messages .message').length === ${explanationCount + 2}`,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.normal-composer textarea').value",
+      ),
+      "Keep my unsent question",
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelectorAll('.normal-composer .attachment-chip').length",
+      ),
+      1,
+    );
+    const explanationSaved = store.normalMessages(explanationChat).at(-2);
+    assert.ok(explanationSaved.content.includes(explanationCode));
+    assert.match(explanationSaved.content, /detailed/);
+    assert.match(explanationSaved.content, /Why return this value/);
+    assert.match(explanationSaved.content, /File: Program.cs/);
+    assert.deepEqual(explanationSaved.attachments, []);
+    assert.equal(
+      await evaluate("!!document.querySelector('.quiz-dialog')"),
+      false,
+    );
+    assert.match(instructions.at(-1), /meaningful subgoals/);
+    // Recover exact text from the highlighted response, including blank lines.
+    await evaluate(
+      "document.querySelector('.normal-messages .message:last-child .code-block-toolbar button').focus(); document.activeElement.click()",
+    );
+    await waitFor("!!document.querySelector('.code-explanation-dialog[open]')");
+    assert.equal(
+      await evaluate("document.querySelector('#explanation-code').value"),
+      explanationCode.slice(0, -1),
+    );
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+    await waitFor("!document.querySelector('.code-explanation-dialog')");
+    assert.equal(
+      await evaluate(
+        "document.activeElement === document.querySelector('.normal-messages .message:last-child .code-block-toolbar button')",
+      ),
+      true,
+    );
+    await send("Explain the attached Program.cs", explanationCount + 4);
+    assert.deepEqual(store.normalMessages(explanationChat).at(-2).attachments, [
+      codeAttachment,
+    ]);
+    await textButton("Study mode");
+    const explanationLesson = store.snapshot().course.activeLessonId;
+    const lessonMessageCount = store.messages(explanationLesson).length;
+    await fill(".composer textarea", "Keep my lesson question");
+    await click(".quick-actions button");
+    await fill("#explanation-code", explanationCode);
+    await click(".code-explanation-dialog button[type=submit]");
+    await waitFor(
+      `!document.querySelector('.messages .spin') && document.querySelectorAll('.messages .message').length === ${lessonMessageCount + 2}`,
+    );
+    assert.ok(
+      store
+        .messages(explanationLesson)
+        .at(-2)
+        .content.includes(explanationCode),
+    );
+    assert.deepEqual(store.snapshot().lessons, explanationProgress);
+    assert.equal(
+      await evaluate("document.querySelector('.composer textarea').value"),
+      "Keep my lesson question",
+    );
+    assert.equal(
+      await evaluate("!!document.querySelector('.quiz-dialog')"),
+      false,
+    );
+    // Reload with Slovak UI and verify the saved explanation still opens.
+    store.setting("language", "sk");
+    await window.loadFile(join(root, "dist-ui", "index.html"));
+    await waitFor("!!document.querySelector('.quick-actions')");
+    await textButton("Vysvetliť kód");
+    await waitFor(
+      "document.querySelector('#code-explanation-title')?.textContent === 'Vysvetliť kód'",
+    );
+    await click(".code-file-import");
+    await waitFor(
+      "document.querySelector('.code-file-name')?.textContent === 'Program.cs'",
+    );
+    await textButton("Zrušiť");
+    assert.ok(
+      store
+        .messages(explanationLesson)
+        .at(-2)
+        .content.includes(explanationCode),
+    );
+    nextResponse = undefined;
+    console.info(
+      "PASS: code explanations in both modes, exact highlighted source, keyboard focus/Escape, size validation, scaled dialog, levels/focus, saved history, Slovak UI, preserved drafts/attachments/progress and quiz bypass. AI was simulated.",
     );
   })
   .catch((error) => {

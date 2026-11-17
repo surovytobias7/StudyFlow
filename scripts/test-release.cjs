@@ -292,6 +292,71 @@ async function main() {
     pass(
       "Installed production EXE starts with no development servers and restores SQLite lessons/history",
     );
+    const codeFile = path.join(temp, "Program.cs");
+    const codeSource =
+      'class \u017diak {\n\tpublic string Meno = "\u013dubo\u0161";\n}\n' +
+      "// Complete source file\n".repeat(650);
+    await fs.writeFile(
+      codeFile,
+      Buffer.concat([
+        Buffer.from([0xff, 0xfe]),
+        Buffer.from(codeSource, "utf16le"),
+      ]),
+    );
+    await click(".quick-actions button");
+    await waitFor("!!document.querySelector('.code-explanation-dialog[open]')");
+    await click(".code-file-import");
+    await pick(codeFile);
+    await waitFor(
+      "document.querySelector('.code-file-name')?.textContent === 'Program.cs'",
+    );
+    assert.equal(
+      await client.evaluate(
+        "document.querySelector('#explanation-code').value",
+      ),
+      codeSource,
+    );
+    assert.equal(
+      await client.evaluate(
+        "document.querySelector('.code-explanation-dialog button[type=submit]').disabled",
+      ),
+      false,
+    );
+    await screenshot(`code-${expectedVersion}-file.png`);
+    await textButton("Cancel");
+    assert.equal((await command("snapshot")).course.completed, 1);
+    pass(
+      "Installed Explain code dialog imports a UTF-16 C# file through the native picker with exact source and unchanged progress",
+    );
+    const beforeAttachment = await command("snapshot");
+    await click(".source-box summary");
+    await click(".lesson-file-import");
+    await pick(codeFile);
+    await waitFor("document.querySelectorAll('.source-name').length === 2");
+    const withAttachment = await command("snapshot");
+    assert.equal(withAttachment.sources.length, 2);
+    assert.equal(withAttachment.sources[1].name, "Program.cs");
+    assert.equal(
+      withAttachment.course.activeLessonId,
+      beforeAttachment.course.activeLessonId,
+    );
+    assert.deepEqual(withAttachment.messages, beforeAttachment.messages);
+    assert.equal(withAttachment.lessons[0].id, beforeAttachment.lessons[0].id);
+    assert.equal(
+      withAttachment.lessons[0].status,
+      beforeAttachment.lessons[0].status,
+    );
+    assert.deepEqual(withAttachment.lessons[0].references, [
+      "Slide 1",
+      "File 2",
+    ]);
+    assert.equal(
+      (await command("source", withAttachment.sources[1].id)).text,
+      codeSource,
+    );
+    pass(
+      "Installed native picker adds a complete second C# file to the active lesson and preserves history/progress",
+    );
     assert.equal(
       await client.evaluate(
         "document.querySelector('.lesson-language').getBoundingClientRect().height < 50",
@@ -339,6 +404,14 @@ async function main() {
     );
     await command("zoom", "reset");
     pass("Zoom preference survives full installed application restart");
+    assert.equal((await command("snapshot")).sources.length, 2);
+    assert.equal(
+      (await command("source", withAttachment.sources[1].id)).text,
+      codeSource,
+    );
+    pass(
+      "Both lesson files and their full contents survive installed application restart",
+    );
     await waitFor(
       "document.querySelector('.path-progress strong')?.textContent==='100%'",
     );
@@ -374,6 +447,19 @@ async function main() {
     pass(
       "Dashboard progress, normal-chat history and response-language preference remain intact",
     );
+    await textButton("Attach");
+    await pick(codeFile);
+    await waitFor(
+      "document.querySelector('.normal-composer .attachment-chip')?.textContent.includes('Program.cs')",
+    );
+    const attachmentImport = command("normalAttach");
+    await pick(codeFile);
+    const attachments = await attachmentImport;
+    assert.equal(attachments[0].kind, "cs");
+    assert.equal(attachments[0].text, codeSource);
+    pass(
+      "Installed Normal Chat accepts .cs attachments through its native picker and preserves C# source",
+    );
     const offlineQuestion =
       "Preserve this study question while ChatGPT is disconnected";
     await assert.rejects(
@@ -405,6 +491,7 @@ async function main() {
         {
           completedAt: new Date().toISOString(),
           executable,
+          expectedVersion,
           liveAI: false,
           steps,
         },

@@ -1,0 +1,21 @@
+# Explaining code in StudyFlow
+
+**Explain code** is available in Normal Chat, lesson quick actions, and next to saved Markdown code blocks. Paste code (up to 60,000 characters), choose Beginner, Standard or Detailed, and optionally name what is unclear. An oversized existing block is shown in full and must be shortened explicitly; it is never silently truncated. The explanation is streamed and saved in the current conversation, uses its configured AI language, and leaves unsent drafts, pending attachments and lesson progress intact. The ordinary stop/retry and interrupted-response behavior applies.
+
+The teaching instructions also apply to natural-language requests to explain code already in the conversation or attached material. The dedicated action bypasses natural-language quiz detection, including when source comments or strings contain quiz requests.
+
+**Choose file** opens the native file picker for `.cs`, `.txt` and `.md` files. It loads the complete source into the editable code field and includes the filename with the explanation request. Cancelled selections and failed imports keep existing code. UTF-8 (with or without BOM) and BOM-marked UTF-16 LE/BE are supported. Source exceeding the 60,000-character explanation limit remains visible for selecting a complete function or smaller block. For larger C# files, **Attach** in Normal Chat saves up to 600,000 characters and uses the normal document excerpt limits; `.cs` also works as a study material.
+
+Study Mode accepts one or two files in the same native selection (Ctrl selects both). Both originals are stored separately and analyzed before a shared conceptual path is created. References distinguish `File 1: Page 1` from `File 2: Page 1`. Unpaginated code has a `File N` reference, also constrained by the generation schema; the planner no longer asks the model to cite an empty reference universe for C# files. Lesson tutoring and quizzes receive the matching content from both files. In an existing single-file session, **Source material > Add second file to this lesson** adds a companion without replacing the plan, messages or progress. Ask a follow-up to include the new file in the explanation.
+
+## Teaching approach
+
+1. Establish purpose, inputs, outputs and assumptions before syntax details.
+2. Split by responsibilities and subgoals, not fixed line counts. Name each block, quote the original snippet, reference its original line range and explain its role and connection to other blocks. Count blank lines and keep line numbers outside copyable code.
+3. Walk through a small concrete input in execution order, showing important state changes and the expected result. Use a trace table when helpful. For declarative languages, explain data flow instead.
+4. Explain unfamiliar concepts at the chosen level; cover relevant edge cases and misconceptions. Identify broken or incomplete code without silently repairing it or inventing external behavior.
+5. Optionally invite a prediction or small modification after giving the explanation. Follow-up questions remain focused; a quiz or exercise is not required.
+
+This adapts the reading, prediction and investigation elements of [PRIMM](https://primmportal.com/) and the idea of meaningful subgoal labels in worked examples from the [Raspberry Pi Foundation's programming pedagogy review](https://www.raspberrypi.org/app/uploads/2021/11/Teaching-programming-in-schools-pedagogy-review-Raspberry-Pi-Foundation.pdf). The Foundation's [research seminar summary](https://www.raspberrypi.org/blog/primm-talk-in-programming-lessons-research-seminar/) discusses tracing and explaining existing code before writing new programs. These sources guide the design; they do not establish a single universally best explanation format.
+
+StudyFlow does **not** execute code. The trace is explicitly a manual walkthrough, so this is an adaptation of PRIMM rather than its full Predict–Run–Investigate–Modify–Make sequence. Results, block boundaries and line references are AI-generated and can be mistaken. Automated tests verify request integrity, source preservation, routing, persistence, language preferences and UI interactions; simulated responses do not evaluate pedagogical quality or live model accuracy.

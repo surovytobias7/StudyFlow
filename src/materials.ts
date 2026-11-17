@@ -6,6 +6,41 @@ import { XMLParser } from "fast-xml-parser";
 import type { Material } from "./domain.js";
 
 const LIMIT = 30 * 1024 * 1024;
+
+function decodeCode(bytes: Uint8Array) {
+  const encoding =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? "utf-16le"
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? "utf-16be"
+        : "utf-8";
+  let text: string;
+  try {
+    text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(
+      "Save the code file as UTF-8 or UTF-16 with BOM and try again.",
+    );
+  }
+  if (text.includes("\0"))
+    throw new Error("Choose a text source file, not a binary file.");
+  if (!text.trim()) throw new Error("No usable learning content was found.");
+  if (text.length > 600_000)
+    throw new Error(
+      "This document is too large. Split it into smaller study sections.",
+    );
+  return text;
+}
+
+export async function readCodeFile(path: string) {
+  if (![".cs", ".txt", ".md"].includes(extname(path).toLowerCase()))
+    throw new Error("Choose a C# (.cs), TXT or Markdown file.");
+  const size = (await stat(path)).size;
+  if (size > LIMIT || size === 0)
+    throw new Error("Choose a non-empty file smaller than 30 MB.");
+  return { name: basename(path), text: decodeCode(await readFile(path)) };
+}
+
 export async function importMaterial(
   path: string,
   directory: string,
@@ -24,10 +59,11 @@ export async function importMaterial(
       ".webp",
       ".txt",
       ".md",
+      ".cs",
     ].includes(ext)
   )
     throw new Error(
-      "Supported files: PDF, PPTX, PNG, JPG, WebP, TXT and Markdown.",
+      "Supported files: PDF, PPTX, PNG, JPG, WebP, TXT, Markdown and C# (.cs).",
     );
   const bytes = await readFile(path);
   const id = randomUUID();
@@ -175,13 +211,17 @@ export async function importMaterial(
     });
     material.text =
       "[Image 1] Uploaded educational image; analyze its visible content.";
-  } else
-    material.text = `[Source: ${material.name}]\n${bytes.toString("utf8")}`;
+  } else if (ext === ".cs") material.text = decodeCode(bytes);
+  else material.text = `[Source: ${material.name}]\n${bytes.toString("utf8")}`;
   if (material.text.length > 600_000)
     throw new Error(
       "This document is too large. Split it into smaller study sections.",
     );
-  if (material.text.trim().length < 20 && !material.images.length)
+  if (
+    ext !== ".cs" &&
+    material.text.trim().length < 20 &&
+    !material.images.length
+  )
     throw new Error("No usable learning content was found.");
   await mkdir(directory, { recursive: true });
   await copyFile(path, join(directory, `${id}${ext}`));

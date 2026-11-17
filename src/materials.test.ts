@@ -1,10 +1,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zipSync, strToU8 } from "fflate";
-import { importMaterial } from "./materials.js";
+import { importMaterial, readCodeFile } from "./materials.js";
+
+test("C# files preserve Unicode, indentation and Windows line endings across UTF encodings", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "studyflow-code-"));
+  try {
+    const source = '\r\nclass Žiak {\r\n\tstring meno = "Ľuboš";\r\n\r\n}\r\n';
+    const utf16 = Buffer.from(source, "utf16le");
+    for (const [index, bytes] of [
+      Buffer.from(source),
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(source)]),
+      Buffer.concat([Buffer.from([0xff, 0xfe]), utf16]),
+      Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(utf16).swap16()]),
+    ].entries()) {
+      const name = `Program-${index}.CS`;
+      const path = join(directory, name);
+      await writeFile(path, bytes);
+      assert.deepEqual(await readCodeFile(path), { name, text: source });
+      const material = await importMaterial(path, join(directory, "saved"));
+      assert.equal(material.kind, "cs");
+      assert.equal(material.text, source);
+      assert.deepEqual(material.images, []);
+      assert.deepEqual(
+        await readFile(join(directory, "saved", `${material.id}.cs`)),
+        bytes,
+      );
+    }
+    const short = join(directory, "Short.cs");
+    await writeFile(short, "class C {}");
+    assert.equal(
+      (await importMaterial(short, join(directory, "saved"))).text,
+      "class C {}",
+    );
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+test("code files reject empty, binary, undecodable and oversized source without truncation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "studyflow-code-invalid-"));
+  try {
+    for (const [name, bytes, expected] of [
+      ["empty.cs", Buffer.from(""), /non-empty/],
+      ["blank.cs", Buffer.from(" \r\n\t"), /No usable/],
+      ["binary.cs", Buffer.from([0, 1, 2, 3]), /binary/],
+      ["broken.cs", Buffer.from([0xc3, 0x28]), /UTF-8 or UTF-16/],
+      ["large.cs", Buffer.from("x".repeat(600001)), /too large/],
+    ] as const) {
+      const path = join(directory, name);
+      await writeFile(path, bytes);
+      await assert.rejects(readCodeFile(path), expected);
+      await assert.rejects(
+        importMaterial(path, join(directory, "saved")),
+        expected,
+      );
+    }
+    const executable = join(directory, "bad.exe");
+    await writeFile(executable, "class C {}");
+    await assert.rejects(readCodeFile(executable), /Choose a C#/);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
 
 test("file validation rejects invalid images, PDFs, empty and unsupported files", async () => {
   const directory = await mkdtemp(join(tmpdir(), "studyflow-files-"));

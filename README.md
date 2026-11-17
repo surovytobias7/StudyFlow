@@ -4,7 +4,7 @@ A local-first Windows tutor with a T3 Code-inspired workspace. Import study mate
 
 ## Launch
 
-1. Double-click `release/StudyFlow Setup 0.1.6.exe` and complete the Windows installer.
+1. Double-click `release/StudyFlow Setup 0.1.8.exe` and complete the Windows installer.
 2. Launch **StudyFlow** from its desktop icon or the Start menu. The default installed executable is `%LOCALAPPDATA%/Programs/StudyFlow/StudyFlow.exe`.
 3. Your saved ChatGPT session is restored. If you have not connected an account yet, open **Settings → Continue with ChatGPT** and authorize eligible plan usage in your system browser.
 
@@ -27,9 +27,13 @@ If your Windows trust store contains an organizational CA and npm reports a cert
 
 Use **Normal chat → New chat** to ask any question immediately. Files and images are optional. Each chat is saved automatically; reopen, rename or delete it in the sidebar. Normal Chat never changes course progress. **Study mode** opens the structured lesson workflow below. Both modes use the same ChatGPT connection.
 
+**Explain code / Vysvetliť kód** is available in both chat modes and beside saved code blocks. Paste code or use **Choose file** to load a C# `.cs`, `.txt` or `.md` file, then choose an explanation level and optionally specify what is unclear. The tutor explains its purpose, divides it into logical blocks with original line references, and walks through a concrete example with variable values and relevant edge cases. Code is analyzed without execution; explanations stay in the current conversation and preserve lesson progress and unsent drafts. C# files also work with **Attach** in Normal Chat and as study materials. UTF-8 and BOM-marked UTF-16 preserve Unicode, indentation and blank lines. See [the teaching approach and research sources](docs/code-explanation.md).
+
 Attach PDF/PPTX/images/text directly in Normal Chat for summaries, page questions, comparisons or exercises. The **Documents in this chat** list reopens extracted content; saved attachments remain available after long conversations and restarts. Ask by filename to select an older document. Requests include relevant excerpts from up to eight documents (90,000 text characters total) and up to eight images; the full extracted text stays local. Very large documents are not sent in full on each turn.
 
 For a **full learning path**, leave the learning-goal field empty. For **focused learning**, enter a topic or instructions and optionally a page/slide range before selecting a file or importing notes/URL. The generated preview and subsequent tutor stay within that scope; the original document is retained.
+
+Select **one or two files together** in Study Mode (hold Ctrl to select both). Related content from both files can share the same lesson, including a pair of `.cs` files. In an existing single-file session, open **Source material → Add second file to this lesson**. Both files are saved locally and included in that lesson's tutoring and quizzes; adding a file preserves the existing explanation and progress. Ask a follow-up to explain their connection. The dedicated Explain Code dialog accepts up to 60,000 characters.
 
 Web research is offered automatically in both chat modes through the official OpenAI **web_search** tool on the existing ChatGPT connection. Stable concepts usually need no lookup; current, uncertain or specialized claims can trigger research. **Deep research** requests more thorough source verification; it is not a separate hosted Deep Research product. The tutor is instructed to prefer official/primary sources, cross-check important claims and acknowledge conflicts. Research depth and source count adapt to the question. The subscription-sharing route does not support max_tool_calls, so search-count guidance is a soft limit. Only actual provider citation annotations become clickable web sources; uploaded-document references remain distinct. Unsupported search returns a clear error with saved history preserved and no alternate billing.
 
@@ -50,7 +54,7 @@ Each lesson in the Learning Path sidebar has a **Mark as completed / Mark as inc
 
 Automatic updates are not implemented. To update, close StudyFlow and run the new installer over the existing installation. Keep the same installation directory; existing Desktop/Start-menu shortcuts and `%APPDATA%/StudyFlow/` data are reused.
 
-PDF text, PPTX, PNG/JPEG/WebP, TXT and Markdown are supported. Click a source in the learning sidebar to read extracted material and included images offline. Public HTTPS webpages are extracted locally; YouTube attempts public captions and falls back to pasted transcripts.
+PDF text, PPTX, PNG/JPEG/WebP, TXT, Markdown and C# (.cs) are supported. Click a source in the learning sidebar to read extracted material and included images offline. Public HTTPS webpages are extracted locally; YouTube attempts public captions and falls back to pasted transcripts.
 
 ## Storage and security
 
@@ -68,7 +72,7 @@ npm run test:ui
 npm run package:win
 ```
 
-55 automated tests cover source references in long-page excerpts, retained initial lesson context, named older quiz documents, offline study-question persistence, content coverage across transport boundaries, single-request quiz generation, compact schema/recovery/defaults, balanced option/feedback shuffling, private streaming progress, bounded lesson context, LaTeX compatibility, callback rejection, streaming, malformed responses, plan validation, individual/whole-path completion, idempotency, transactional rollback, undo, revisits, real v1-to-v3 SQLite migration, independent normal conversations, response-language defaults/overrides, interrupted responses, safe shutdown, plan-limit recovery, file errors, presentation ordering, localization and URL address restrictions. `test:ui` drives the actual Electron renderer and preload against an isolated SQLite database and simulated AI; it never reads credentials or uses plan allowance. It also checks keyboard quiz focus/Enter navigation, concurrent startup model discovery, chat CRUD, optional attachments, Markdown/code/math, both languages, mode switching, manual lesson/path actions and restoration. Study layout screenshots cover 1920x1080, 2560x1440, 1366x768 and simulated 125%/150% scaling in `artifacts/study-layout/`.
+61 automated tests cover C# source-file decoding and validation, code-explanation source preservation, shared teaching instructions, language/progress isolation, source references in long-page excerpts, retained initial lesson context, named older quiz documents, offline study-question persistence, content coverage across transport boundaries, single-request quiz generation, compact schema/recovery/defaults, balanced option/feedback shuffling, private streaming progress, bounded lesson context, LaTeX compatibility, callback rejection, streaming, malformed responses, plan validation, individual/whole-path completion, idempotency, transactional rollback, undo, revisits, real v1-to-v3 SQLite migration, independent normal conversations, response-language defaults/overrides, interrupted responses, safe shutdown, plan-limit recovery, file errors, presentation ordering, localization and URL address restrictions. `test:ui` drives the actual Electron renderer and preload against an isolated SQLite database and simulated AI; it never reads credentials or uses plan allowance. It also checks keyboard quiz focus/Enter navigation, concurrent startup model discovery, chat CRUD, optional attachments, Markdown/code/math, both languages, mode switching, manual lesson/path actions and restoration. Study layout screenshots cover 1920x1080, 2560x1440, 1366x768 and simulated 125%/150% scaling in `artifacts/study-layout/`.
 
 The installed 0.1.4 EXE also passed local production regression using `node scripts/test-release.cjs "$env:LOCALAPPDATA/Programs/StudyFlow/StudyFlow.exe" --local-update`: native IPC, individual/path completion, confirmation/cancel, process restart, SQLite progress restoration, reopening, dashboard and saved Normal Chat/language preference. This uses a temporary fixture profile and no AI. Evidence: `artifacts/release-verification/local-update-result.json`. The existing installation was updated in place and its data files were verified unchanged.
 
@@ -83,6 +87,10 @@ node scripts/start.cjs --acceptance-normal
 ```
 
 Live Normal Chat verification on 2026-10-31 passed three streamed requests: no-file Slovak explanation, an English follow-up with saved history, and an English attachment summarized in Slovak. It created no courses or progress. Evidence: `%APPDATA%/StudyFlow/acceptance/normal-2026-10-31T18-03-40-770Z/result.json`.
+
+Installed 0.1.7 passed 61 automated tests and eight local production checks, including the Explain Code dialog, native UTF-16 C# file selection, Normal Chat `.cs` attachments and full-process restart. The update reused the existing installation and desktop shortcut; all 14 user database tables retained identical counts/hashes after startup. User data was backed up under `%LOCALAPPDATA%/StudyFlowBackups/`. These installed checks use an isolated profile without AI calls. Evidence: `artifacts/release-verification/update-0.1.7/result.json`.
+
+Installed 0.1.8 passed 66 automated tests, the Electron UI suite (including code larger than the previous limit), and ten isolated production checks. Native checks add a second C# file to an existing lesson and verify both sources after process restart. Live AI checks reproduced and fixed the original C# reference-validation failure, explained the complete 13,563-character file, and built one shared lesson from two companion C# files. All 14 real user database tables retained identical counts/hashes after installation and startup. Evidence: `artifacts/release-verification/update-0.1.8/result.json`.
 
 ## Current limitations
 

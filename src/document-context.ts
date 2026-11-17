@@ -105,10 +105,14 @@ export function documentExcerpt(
   const range = requestedRange(question);
   let text = attachment.text;
   if (range) {
-    const parts = text.split(/(?=\[(?:Page|Slide) \d+\])/).filter((part) => {
-      const n = Number(part.match(/^\[(?:Page|Slide) (\d+)\]/)?.[1]);
-      return n >= range.from && n <= range.to;
-    });
+    const parts = text
+      .split(/(?=\[(?:File \d+: )?(?:Page|Slide) \d+\])/)
+      .filter((part) => {
+        const n = Number(
+          part.match(/^\[(?:File \d+: )?(?:Page|Slide) (\d+)\]/)?.[1],
+        );
+        return n >= range.from && n <= range.to;
+      });
     text = parts.length
       ? parts.join("\n")
       : "Requested page/slide references are unavailable in this document. Do not invent them.";
@@ -117,8 +121,12 @@ export function documentExcerpt(
   const terms = question.toLocaleLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
   const parts: { part: string; index: number; score: number; label: string }[] =
     [];
-  for (const unit of text.split(/(?=\[(?:Page|Slide) \d+\])/)) {
-    const label = unit.match(/^\[(?:Page|Slide) \d+\]/)?.[0] ?? "";
+  for (const unit of text.split(
+    /(?=\[(?:(?:File \d+: )?(?:Page|Slide) \d+|File \d+)\])/,
+  )) {
+    const label =
+      unit.match(/^\[(?:(?:File \d+: )?(?:Page|Slide) \d+|File \d+)\]/)?.[0] ??
+      "";
     const body = label ? unit.slice(label.length).trimStart() : unit;
     for (let offset = 0; offset < body.length; offset += 3500) {
       const chunk = body.slice(offset, offset + 3500);

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -52,6 +52,8 @@ import "katex/dist/katex.min.css";
 import "./style.css";
 import { PathCompletionDialog } from "./PathCompletionDialog";
 import { ConversationDialog } from "./ConversationDialog";
+import { CodeExplanationDialog } from "./CodeExplanationDialog";
+import { codeBlockText } from "../src/code-explanation";
 import { localizeMessage } from "../src/localization";
 import { attachmentsSchema } from "../src/domain";
 import { useChatScroll } from "./useChatScroll";
@@ -118,8 +120,14 @@ async function call<T>(action: string, value?: unknown): Promise<T> {
 }
 const RichText = React.memo(function RichText({
   children,
+  onExplainCode,
+  codeActionDisabled = false,
+  sk = false,
 }: {
   children: string;
+  onExplainCode?: (code: string) => void;
+  codeActionDisabled?: boolean;
+  sk?: boolean;
 }) {
   const [linkError, setLinkError] = useState("");
   return (
@@ -128,6 +136,27 @@ const RichText = React.memo(function RichText({
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex, rehypeHighlight]}
         components={{
+          pre: ({ node, children }) => {
+            const code = node ? codeBlockText(node).replace(/\n$/, "") : "";
+            return onExplainCode && code.trim() ? (
+              <div className="explainable-code">
+                <div className="code-block-toolbar">
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={codeActionDisabled}
+                    onClick={() => onExplainCode(code)}
+                  >
+                    <Code size={14} aria-hidden="true" />
+                    {sk ? "Vysvetliť kód" : "Explain code"}
+                  </button>
+                </div>
+                <pre>{children}</pre>
+              </div>
+            ) : (
+              <pre>{children}</pre>
+            );
+          },
           a: ({ children, href }) =>
             href && /^https?:\/\//i.test(href) ? (
               <a
@@ -230,6 +259,12 @@ export default function App() {
     settings: empty.settings,
   });
   const [normalDraft, setNormalDraft] = useState("");
+  const [codeExplanation, setCodeExplanation] = useState<{
+    code: string;
+  } | null>(null);
+  const openCodeExplanation = useCallback((code: string) => {
+    setCodeExplanation({ code });
+  }, []);
   const [normalAttachments, setNormalAttachments] = useState<
     NormalAttachment[]
   >([]);
@@ -473,18 +508,20 @@ export default function App() {
       setView("normal");
     });
   }
-  async function sendNormal() {
-    if (busy || (!normalDraft.trim() && !normalAttachments.length)) return;
-    if (isQuizRequest(normalDraft)) {
+  async function sendNormal(codeRequest?: string) {
+    const messageText = codeRequest ?? normalDraft.trim();
+    const attachments = codeRequest === undefined ? normalAttachments : [];
+    if (busy || (!messageText.trim() && !attachments.length)) return;
+    if (codeRequest === undefined && isQuizRequest(normalDraft)) {
       await openQuiz(normalDraft);
       return;
     }
     const current = normal.conversation;
     await run(async () => {
-      const validation = attachmentsSchema.safeParse(normalAttachments);
+      const validation = attachmentsSchema.safeParse(attachments);
       if (!validation.success)
         throw new Error(
-          normalAttachments.length > 8
+          attachments.length > 8
             ? "Attach at most 8 files per message."
             : "Attachments are too large to send together. Remove some images or attach a smaller file.",
         );
@@ -497,7 +534,6 @@ export default function App() {
       if (!target) return;
       setResponding(true);
       chatScroll.latest(false);
-      const messageText = normalDraft.trim();
       normalRef.current = target.id;
       setNormal((value) => ({
         ...value,
@@ -511,14 +547,15 @@ export default function App() {
             content: messageText,
             status: "complete",
             createdAt: new Date().toISOString(),
-            attachments: normalAttachments,
+            attachments,
           },
         ],
       }));
-      setNormalDraft("");
+      if (codeRequest === undefined) {
+        setNormalDraft("");
+        setNormalAttachments([]);
+      }
       setNormalStream("");
-      const attachments = normalAttachments;
-      setNormalAttachments([]);
       try {
         setNormal(
           await call<NormalSnapshot>("normalChat", {
@@ -553,9 +590,16 @@ export default function App() {
       setView("learn");
     });
   }
-  function chat(question: string, mode = "chat") {
+  function chat(
+    question: string,
+    mode = "chat",
+    source: "composer" | "code" = "composer",
+  ) {
     if (!activeId || !question.trim()) return;
-    if (mode === "exercise" || (mode === "chat" && isQuizRequest(question))) {
+    if (
+      source !== "code" &&
+      (mode === "exercise" || (mode === "chat" && isQuizRequest(question)))
+    ) {
       void openQuiz(mode === "exercise" ? "" : question);
       return;
     }
@@ -563,7 +607,7 @@ export default function App() {
       const id = activeId;
       setStudyResponding(true);
       chatScroll.latest(false);
-      setDraft("");
+      if (source !== "code") setDraft("");
       setStream("");
       setData((value) => ({
         ...value,
@@ -763,6 +807,22 @@ export default function App() {
               setPathConfirmation(false);
             })
           }
+        />
+      )}
+      {codeExplanation && (
+        <CodeExplanationDialog
+          initialCode={codeExplanation.code}
+          onImport={() =>
+            call<{ name: string; text: string } | null>("codeFile")
+          }
+          sk={sk}
+          onClose={() => setCodeExplanation(null)}
+          onExplain={(request) => {
+            if (busy || lock.current) return;
+            setCodeExplanation(null);
+            if (view === "normal") void sendNormal(request);
+            else chat(request, "chat", "code");
+          }}
         />
       )}
       {manageChat && (
@@ -1351,7 +1411,13 @@ export default function App() {
                     ))}
                     {message.content && (
                       <div className="prose">
-                        <RichText>{message.content}</RichText>
+                        <RichText
+                          onExplainCode={openCodeExplanation}
+                          codeActionDisabled={busy}
+                          sk={sk}
+                        >
+                          {message.content}
+                        </RichText>
                       </div>
                     )}
                     {message.status === "interrupted" && (
@@ -1460,6 +1526,15 @@ export default function App() {
                 />
                 <div className="normal-composer-bottom">
                   <div className="row">
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => openCodeExplanation("")}
+                    >
+                      <Code size={14} aria-hidden="true" />
+                      {t("Explain code", "Vysvetliť kód")}
+                    </button>
                     <button
                       type="button"
                       className="text-button"
@@ -1657,8 +1732,8 @@ export default function App() {
               <h1>{t("What are we learning today?", "Čo sa dnes naučíme?")}</h1>
               <p>
                 {t(
-                  "Add your material. We’ll build a learning path you can review before the first lesson.",
-                  "Pridaj materiál. Vytvoríme študijný plán, ktorý si môžeš upraviť pred prvou lekciou.",
+                  "Add one or two files together. We’ll build a shared learning path you can review before the first lesson.",
+                  "Pridaj jeden alebo dva súbory spolu. Vytvoríme spoločný študijný plán, ktorý si môžeš upraviť pred prvou lekciou.",
                 )}
               </p>
               {!connection.connected && (
@@ -1742,13 +1817,15 @@ export default function App() {
               >
                 <Upload size={28} />
                 <strong>
-                  {t("Choose a learning material", "Vybrať študijný materiál")}
+                  {t("Choose 1–2 learning files", "Vybrať 1–2 študijné súbory")}
                 </strong>
-                <span>PDF, PowerPoint, PNG, JPG, WebP, TXT, Markdown</span>
+                <span>
+                  PDF, PowerPoint, PNG, JPG, WebP, TXT, Markdown, C# (.cs)
+                </span>
                 <small>
                   {t(
-                    "Up to 30 MB · Stored on your computer",
-                    "Do 30 MB · Uložené v tvojom počítači",
+                    "Hold Ctrl to select two files · Up to 30 MB each · Saved on your computer",
+                    "Dva súbory vyber podržaním Ctrl · Každý do 30 MB · Uložené v tvojom počítači",
                   )}
                 </small>
               </button>
@@ -2277,7 +2354,13 @@ export default function App() {
                               )}
                             </div>
                             <div className="prose">
-                              <RichText>{message.content}</RichText>
+                              <RichText
+                                onExplainCode={openCodeExplanation}
+                                codeActionDisabled={busy}
+                                sk={sk}
+                              >
+                                {message.content}
+                              </RichText>
                             </div>
                             {message.status === "interrupted" && (
                               <small className="warning">
@@ -2318,6 +2401,14 @@ export default function App() {
                     <div className="lesson-controls">
                       <div className="controls-width">
                         <div className="quick-actions">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openCodeExplanation("")}
+                          >
+                            <Code size={13} aria-hidden="true" />
+                            {t("Explain code", "Vysvetliť kód")}
+                          </button>
                           {quick.map(
                             ({ icon: Icon, en, sk: slovak, prompt, mode }) => (
                               <button
@@ -2822,6 +2913,35 @@ export default function App() {
                         )}
                       </div>
                     ))}
+                    {activeId && data.sources.length < 2 && (
+                      <button
+                        className="secondary lesson-file-import"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            const snapshot = await call<Snapshot | null>(
+                              "lessonImport",
+                              activeId,
+                            );
+                            if (snapshot) setData(snapshot);
+                          })
+                        }
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        {t(
+                          "Add second file to this lesson",
+                          "Pridať druhý súbor k tejto lekcii",
+                        )}
+                      </button>
+                    )}
+                    {data.sources.length === 2 && (
+                      <p className="muted">
+                        {t(
+                          "Ask a follow-up to explain how both files work together.",
+                          "Napíš otázku, ako oba súbory spolu súvisia alebo spolupracujú.",
+                        )}
+                      </p>
+                    )}
                     <p className="local-note">
                       {t(
                         "Progress is saved automatically on this computer.",

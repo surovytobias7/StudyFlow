@@ -1,5 +1,9 @@
 // Application-owned status/error text. Provider diagnostics remain available verbatim.
 const slovak: Record<string, string> = {
+  "Choose one or two files for the same learning session.":
+    "Vyber jeden alebo dva súbory pre spoločné štúdium.",
+  "This learning session already has two files.":
+    "Toto štúdium už obsahuje dva súbory.",
   "Repairing quiz format…": "Opravujem formát kvízu…",
   "Repairing learning path…": "Opravujem študijný plán…",
   "Organizing topics into lessons…": "Usporiadavam témy do lekcií…",
@@ -132,6 +136,14 @@ const slovak: Record<string, string> = {
     "Vyber neprázdny súbor menší ako 30 MB.",
   "Supported files: PDF, PPTX, PNG, JPG, WebP, TXT and Markdown.":
     "Podporované súbory: PDF, PPTX, PNG, JPG, WebP, TXT a Markdown.",
+  "Supported files: PDF, PPTX, PNG, JPG, WebP, TXT, Markdown and C# (.cs).":
+    "Podporované súbory: PDF, PPTX, PNG, JPG, WebP, TXT, Markdown a C# (.cs).",
+  "Choose a C# (.cs), TXT or Markdown file.":
+    "Vyber súbor C# (.cs), TXT alebo Markdown.",
+  "Save the code file as UTF-8 or UTF-16 with BOM and try again.":
+    "Ulož súbor s kódom ako UTF-8 alebo UTF-16 s BOM a skús to znova.",
+  "Choose a text source file, not a binary file.":
+    "Vyber textový súbor so zdrojovým kódom, nie binárny súbor.",
   "This file is not a valid PDF.": "Tento súbor nie je platný dokument PDF.",
   "Please split PDFs longer than 500 pages into smaller documents.":
     "PDF s viac ako 500 stranami rozdeľ na menšie dokumenty.",

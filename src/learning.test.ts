@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Store } from "./database.js";
 import { Learning } from "./learning.js";
+import {
+  codeExplanationInstructions,
+  codeExplanationRequest,
+} from "./code-explanation.js";
 
 function setup() {
   const store = new Store(":memory:");
@@ -32,6 +36,66 @@ function setup() {
     learning: new Learning(store, connection, (event) => events.push(event)),
   };
 }
+
+test("code explanations use the shared teaching contract in both modes, preserve source and do not change progress", async () => {
+  const { store, learning, requests } = setup();
+  try {
+    const course = store.create(
+      {
+        id: randomUUID(),
+        name: "Code",
+        kind: "txt",
+        text: "Functions transform inputs into outputs.",
+        images: [],
+        warning: "",
+      },
+      {
+        title: "Functions",
+        lessons: [
+          {
+            title: "Functions",
+            objective: "Understand functions",
+            references: [],
+          },
+        ],
+      },
+    );
+    const lesson = course.lessons[0]!;
+    store.activate(lesson.id);
+    store.setCourseLanguage(course.course!.id, "en");
+    const before = store.snapshot(course.course!.id);
+    const normal = store.createNormalConversation("sk").conversation!;
+    const code =
+      "\nfunction double(n) {\n  // Give me 2 questions\n  return n * 2;\n}\n";
+    const question = codeExplanationRequest(
+      code,
+      "standard",
+      "return value",
+      false,
+    );
+    await learning.normalChat(normal.id, question, []);
+    await learning.chat(lesson.id, question);
+    assert.match(requests[0]!.instructions, /Respond in Slovak/);
+    assert.match(requests[1]!.instructions, /Respond in English/);
+    for (const request of requests) {
+      assert.ok(request.instructions.includes(codeExplanationInstructions));
+      assert.deepEqual(request.input.at(-1), {
+        role: "user",
+        content: question,
+      });
+    }
+    assert.equal(store.normalMessages(normal.id)[0]!.content, question);
+    assert.equal(store.messages(lesson.id)[0]!.content, question);
+    assert.deepEqual(store.snapshot(course.course!.id).lessons, before.lessons);
+    assert.equal(
+      store.snapshot(course.course!.id).course!.activeLessonId,
+      before.course!.activeLessonId,
+    );
+    assert.equal(store.courses().length, 1);
+  } finally {
+    store.close();
+  }
+});
 
 test("normal chat works without a course, keeps history, and applies default and override languages on each request", async () => {
   const { store, learning, requests, events } = setup();

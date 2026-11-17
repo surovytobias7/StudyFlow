@@ -127,7 +127,9 @@ export class Store {
   materials(courseId: string): Material[] {
     return (
       this.db
-        .prepare("SELECT * FROM SourceMaterials WHERE courseId=?")
+        .prepare(
+          "SELECT * FROM SourceMaterials WHERE courseId=? ORDER BY rowid",
+        )
         .all(courseId) as unknown as (Omit<Material, "images"> & {
         images: string;
       })[]
@@ -285,7 +287,7 @@ export class Store {
     if (!course) throw new Error("Course not found.");
     return course.aiLanguage;
   }
-  create(material: Material, plan: Plan, scope?: StudyScope) {
+  create(material: Material | Material[], plan: Plan, scope?: StudyScope) {
     return this.transaction(() => {
       const id = randomUUID(),
         path = randomUUID();
@@ -293,22 +295,60 @@ export class Store {
         .prepare("INSERT INTO Courses(id,title,createdAt) VALUES(?,?,?)")
         .run(id, plan.title, new Date().toISOString());
       this.db.prepare("INSERT INTO LearningPaths VALUES(?,?)").run(path, id);
+      for (const source of Array.isArray(material) ? material : [material])
+        this.db
+          .prepare("INSERT INTO SourceMaterials VALUES(?,?,?,?,?,?,?)")
+          .run(
+            source.id,
+            id,
+            source.name,
+            source.kind,
+            source.text,
+            JSON.stringify(source.images),
+            source.warning,
+          );
+      this.insertLessons(id, path, plan);
+      this.setting("activeCourse", id);
+      if (scope && (scope.instructions || scope.from))
+        this.setting(`scope:${id}`, JSON.stringify(scope));
+      return this.snapshot(id);
+    });
+  }
+  addLessonMaterial(lessonId: string, material: Material) {
+    return this.transaction(() => {
+      const lesson = this.lesson(lessonId);
+      const sources = this.materials(lesson.courseId);
+      if (sources.length >= 2)
+        throw new Error("This learning session already has two files.");
       this.db
         .prepare("INSERT INTO SourceMaterials VALUES(?,?,?,?,?,?,?)")
         .run(
           material.id,
-          id,
+          lesson.courseId,
           material.name,
           material.kind,
           material.text,
           JSON.stringify(material.images),
           material.warning,
         );
-      this.insertLessons(id, path, plan);
-      this.setting("activeCourse", id);
-      if (scope && (scope.instructions || scope.from))
-        this.setting(`scope:${id}`, JSON.stringify(scope));
-      return this.snapshot(id);
+      const references = lesson.references.length
+        ? lesson.references
+        : ["File 1"];
+      // Legacy unpaginated lessons used [] for their original file. Make that
+      // association explicit so adding a companion to this lesson does not
+      // silently make it a source for every other legacy lesson as well.
+      this.db
+        .prepare(
+          "UPDATE Lessons SET refs=? WHERE courseId=? AND refs='[]' AND id<>?",
+        )
+        .run(JSON.stringify(["File 1"]), lesson.courseId, lessonId);
+      this.db
+        .prepare("UPDATE Lessons SET refs=? WHERE id=?")
+        .run(
+          JSON.stringify([...references, `File ${sources.length + 1}`]),
+          lessonId,
+        );
+      return this.snapshot(lesson.courseId);
     });
   }
   private insertLessons(courseId: string, path: string, plan: Plan) {

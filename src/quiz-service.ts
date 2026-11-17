@@ -4,7 +4,6 @@ import type { Connection } from "./connection.js";
 import type { NormalAttachment } from "./domain.js";
 import {
   documentExcerpt,
-  scopedMaterial,
   selectDocuments,
   lessonDiscussion,
   type StudyScope,
@@ -22,6 +21,7 @@ import {
   type QuizView,
 } from "./quiz.js";
 import { structured } from "./structured.js";
+import { studyMaterials, sourceMarker } from "./study-materials.js";
 
 type Row = {
   id: string;
@@ -128,29 +128,30 @@ export class Quizzes {
         this.store.settings()[`scope:${lesson.courseId}`] ??
           '{"instructions":""}',
       ) as StudyScope;
-      const source =
-        target.scope === "course"
-          ? materials[0]!
-          : scopedMaterial(materials[0]!, scope);
-      const parts = source.text
-        .split(/(?=\[(?:Page|Slide) \d+\])/)
-        .filter((part) =>
-          lesson.references.some((ref) => part.startsWith(`[${ref}]`)),
-        );
-      const text =
-        target.scope === "course"
-          ? source.text
-          : parts.join("\n") || source.text;
-      const units = text
-        .split(/(?=\[(?:Page|Slide) \d+\])/)
-        .filter((part) => part.trim());
+      const selected = studyMaterials(
+        materials,
+        target.scope === "course" ? undefined : scope,
+        target.scope === "course" ? undefined : lesson.references,
+      );
+      const sources = selected.length
+        ? selected
+        : studyMaterials(materials, scope);
+      const text = sources
+        .map((source) => `Source: ${source.name}\n${source.text}`)
+        .join("\n\n");
+      const units = text.split(sourceMarker).filter((part) => part.trim());
       const bounded =
         target.scope === "lesson"
-          ? documentExcerpt(
-              { ...source, text },
-              `${request} ${lesson.title} ${lesson.objective}`,
-              18000,
-            )
+          ? sources
+              .map(
+                (source) =>
+                  `Source: ${source.name}\n${documentExcerpt(
+                    source,
+                    `${request} ${lesson.title} ${lesson.objective}`,
+                    Math.floor(18000 / sources.length),
+                  )}`,
+              )
+              .join("\n\n")
           : text.length > 90000
             ? units
                 .map((part) =>
@@ -173,7 +174,7 @@ export class Quizzes {
         language:
           this.store.courseLanguage(lesson.courseId) ??
           this.store.settings().tutorLanguage,
-        context: `${target.scope === "course" ? "Entire presentation/course" : `ONLY current lesson: ${lesson.title}; ${lesson.objective}`}\n${outline}\nSource: ${source.name}\n${bounded}\n${text.length > 90000 ? "[Selected source excerpts only; only test concepts supported here.]" : ""}`,
+        context: `${target.scope === "course" ? "Entire presentation/course" : `ONLY current lesson: ${lesson.title}; ${lesson.objective}`}\n${outline}\n${bounded}\n${text.length > 90000 ? "[Selected source excerpts only; only test concepts supported here.]" : ""}`,
       };
     }
     const snapshot = this.store.normalSnapshot(target.conversationId);

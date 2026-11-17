@@ -4,7 +4,7 @@ import { Connection } from "./connection.js";
 import { join } from "node:path";
 import { Store } from "./database.js";
 import { Learning } from "./learning.js";
-import { importMaterial } from "./materials.js";
+import { importMaterial, readCodeFile } from "./materials.js";
 import {
   attachmentsSchema,
   languageOverride,
@@ -17,6 +17,7 @@ import { acceptance, normalAcceptance } from "./acceptance.js";
 import { importUrl } from "./web-material.js";
 import { installZoom } from "./zoom.js";
 import { studyScopeSchema } from "./document-context.js";
+import { maxChatQuestionLength } from "./code-explanation.js";
 import { searchAcceptance } from "./search-acceptance.js";
 import { documentAcceptance } from "./document-acceptance.js";
 import { quizTargetSchema, practiceSchema } from "./quiz.js";
@@ -297,7 +298,7 @@ else {
                 const input = z
                   .object({
                     id: uuid,
-                    question: z.string().max(12000),
+                    question: z.string().max(maxChatQuestionLength),
                     attachments: attachmentsSchema,
                     webSearch: z.boolean().default(false),
                   })
@@ -308,6 +309,20 @@ else {
                   input.attachments,
                   input.webSearch,
                 );
+                break;
+              }
+              case "codeFile": {
+                const selection = await dialog.showOpenDialog(window!, {
+                  properties: ["openFile"],
+                  filters: [
+                    { name: "C# source", extensions: ["cs"] },
+                    { name: "Text and code", extensions: ["cs", "txt", "md"] },
+                  ],
+                });
+                result =
+                  selection.canceled || !selection.filePaths[0]
+                    ? null
+                    : await readCodeFile(selection.filePaths[0]);
                 break;
               }
               case "normalAttach": {
@@ -325,6 +340,7 @@ else {
                         "webp",
                         "txt",
                         "md",
+                        "cs",
                       ],
                     },
                   ],
@@ -391,11 +407,25 @@ else {
               case "source":
                 result = store.source(uuid.parse(value));
                 break;
-              case "import": {
+              case "import":
+              case "lessonImport": {
                 learning.assertIdle();
-                const scope = studyScopeSchema.parse(value ?? {});
+                const lessonId =
+                  action === "lessonImport" ? uuid.parse(value) : null;
+                const scope = lessonId
+                  ? undefined
+                  : studyScopeSchema.parse(value ?? {});
+                if (
+                  lessonId &&
+                  store.materials(store.lesson(lessonId).courseId).length >= 2
+                )
+                  throw new Error(
+                    "This learning session already has two files.",
+                  );
                 const selection = await dialog.showOpenDialog(window!, {
-                  properties: ["openFile"],
+                  properties: lessonId
+                    ? ["openFile"]
+                    : ["openFile", "multiSelections"],
                   filters: [
                     {
                       name: "Learning materials",
@@ -408,6 +438,7 @@ else {
                         "webp",
                         "txt",
                         "md",
+                        "cs",
                       ],
                     },
                   ],
@@ -416,11 +447,21 @@ else {
                   result = null;
                   break;
                 }
-                const material = await importMaterial(
-                  selection.filePaths[0],
-                  join(app.getPath("userData"), "materials"),
-                );
-                result = await learning.plan(material, scope);
+                if (selection.filePaths.length > 2)
+                  throw new Error(
+                    "Choose one or two files for the same learning session.",
+                  );
+                const materials = [];
+                for (const path of selection.filePaths)
+                  materials.push(
+                    await importMaterial(
+                      path,
+                      join(app.getPath("userData"), "materials"),
+                    ),
+                  );
+                result = lessonId
+                  ? store.addLessonMaterial(lessonId, materials[0]!)
+                  : await learning.plan(materials, scope);
                 break;
               }
               case "transcript": {
@@ -516,7 +557,7 @@ else {
                 const input = z
                   .object({
                     lessonId: uuid,
-                    question: z.string().max(12000),
+                    question: z.string().max(maxChatQuestionLength),
                     mode: z
                       .enum(["chat", "exercise", "answer"])
                       .default("chat"),

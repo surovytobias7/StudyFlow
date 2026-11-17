@@ -44,6 +44,59 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.code-explanation-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.code-explanation-dialog form {
+  display: grid;
+  gap: 10px;
+}
+.code-file-import {
+  justify-self: start;
+}
+.code-file-name {
+  overflow-wrap: anywhere;
+}
+.code-explanation-dialog h2,
+.code-explanation-dialog p {
+  margin: 0 0 6px;
+}
+.code-explanation-dialog textarea {
+  width: 100%;
+  min-height: 140px;
+  max-height: 40dvh;
+  resize: vertical;
+  font-family: "Cascadia Code", Consolas, monospace;
+  line-height: 1.6;
+  tab-size: 4;
+}
+.code-explanation-dialog .row {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.code-block-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: var(--panel);
+}
+.explainable-code {
+  min-width: 0;
+  margin: 16px 0;
+}
+.prose .explainable-code pre {
+  margin-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.normal-composer-bottom > .row {
+  flex-wrap: wrap;
+}
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #fff;
@@ -2253,7 +2306,9 @@ a.source-link {
   margin: 14px 0;
   font-size: 17px;
 }
-.quiz-dialog .prose { padding-left: 0; }
+.quiz-dialog .prose {
+  padding-left: 0;
+}
 .quiz-options {
   display: grid;
   gap: 10px;
