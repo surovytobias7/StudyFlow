@@ -22,6 +22,7 @@ import { searchAcceptance } from "./search-acceptance.js";
 import { documentAcceptance } from "./document-acceptance.js";
 import { quizTargetSchema, practiceSchema } from "./quiz.js";
 import { quizAcceptance } from "./quiz-acceptance.js";
+import { topicSchema } from "./topic-research.js";
 
 app.setName("StudyFlow");
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -156,6 +157,7 @@ else {
               "quizGenerate",
               "import",
               "transcript",
+              "topic",
               "url",
               "login",
               "models",
@@ -462,6 +464,10 @@ else {
                 result = lessonId
                   ? store.addLessonMaterial(lessonId, materials[0]!)
                   : await learning.plan(materials, scope);
+                break;
+              }
+              case "topic": {
+                result = await learning.topic(topicSchema.parse(value));
                 break;
               }
               case "transcript": {

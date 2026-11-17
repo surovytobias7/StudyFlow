@@ -240,7 +240,11 @@ function SourceDialog({
         </button>
       </div>
       <p>{localizeMessage(material.warning, sk ? "sk" : "en")}</p>
-      <pre>{material.text}</pre>
+      {material.kind === "research" ? (
+        <RichText>{material.text}</RichText>
+      ) : (
+        <pre>{material.text}</pre>
+      )}
       {material.images.map((image) => (
         <figure key={image.label}>
           <img src={image.url} alt={image.label} />
@@ -251,6 +255,7 @@ function SourceDialog({
   );
 }
 export default function App() {
+  const [researchTopic, setResearchTopic] = useState("");
   const [data, setData] = useState<Snapshot>(empty);
   const [normal, setNormal] = useState<NormalSnapshot>({
     conversations: [],
@@ -1748,6 +1753,52 @@ export default function App() {
                 </div>
               )}
               <div className="study-scope">
+                <label htmlFor="research-topic">
+                  {t("Start with a topic", "Začni témou")}
+                </label>
+                <textarea
+                  id="research-topic"
+                  rows={3}
+                  maxLength={4000}
+                  value={researchTopic}
+                  disabled={busy}
+                  onChange={(event) => setResearchTopic(event.target.value)}
+                  placeholder={t(
+                    "Explain Euler's method and improved Euler's method, from the basics with worked examples.",
+                    "Vysvetli mi Eulerovu a vylepšenú Eulerovu metódu od základov aj s vypočítanými príkladmi.",
+                  )}
+                />
+                <p className="muted">
+                  {t(
+                    "The tutor searches online, compares cited sources and checks examples before creating lessons. You can review the sources and lesson plan before starting.",
+                    "Tútor najprv vyhľadá informácie na internete, porovná citované zdroje a preverí príklady. Potom vytvorí lekcie. Pred začiatkom si môžeš prezrieť zdroje aj plán.",
+                  )}
+                </p>
+                <button
+                  className="primary research-topic-submit"
+                  disabled={
+                    busy ||
+                    !connection.connected ||
+                    researchTopic.trim().length < 5
+                  }
+                  onClick={() =>
+                    void run(async () => {
+                      const snapshot = await call<Snapshot>(
+                        "topic",
+                        researchTopic.trim(),
+                      );
+                      setData(snapshot);
+                      setView("learn");
+                    })
+                  }
+                >
+                  {t(
+                    "Research topic and create lessons",
+                    "Preštudovať tému a vytvoriť lekcie",
+                  )}
+                </button>
+              </div>
+              <div className="study-scope">
                 <label htmlFor="study-focus">
                   {t("What would you like to learn?", "Čo sa chceš naučiť?")}
                 </label>
@@ -2127,6 +2178,30 @@ export default function App() {
                         }
                       />
                     </label>
+                    <details className="plan-sources">
+                      <summary>
+                        {t(
+                          "Review study sources",
+                          "Prezrieť podklady a zdroje",
+                        )}
+                      </summary>
+                      {data.sources.map((item) => (
+                        <button
+                          key={item.id}
+                          className="text-button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () =>
+                              setSource(
+                                await call<Material>("source", item.id),
+                              ),
+                            )
+                          }
+                        >
+                          {item.name}
+                        </button>
+                      ))}
+                    </details>
                     <ol className="plan-editor">
                       {plan.lessons.map((item, index) => (
                         <li key={index}>

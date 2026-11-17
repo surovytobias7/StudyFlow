@@ -11,6 +11,7 @@ import {
 import { searchOptions, researchInstructions } from "./search.js";
 import { codeExplanationInstructions } from "./code-explanation.js";
 import { designPath } from "./lesson-planning.js";
+import { researchTopic } from "./topic-research.js";
 import { materialList, studyMaterials } from "./study-materials.js";
 import { Quizzes } from "./quiz-service.js";
 import type { QuizTarget, Practice } from "./quiz.js";
@@ -104,27 +105,40 @@ export class Learning {
     material: Material | Material[],
     scope: StudyScope = { instructions: "" },
   ) {
+    return this.exclusive(() => this.createPlan(material, scope));
+  }
+  async topic(topic: string) {
     return this.exclusive(async () => {
-      const materials = materialList(material);
-      const selected = studyMaterials(materials, scope);
-      const model = await this.model();
-      const language =
-        this.store.settings().tutorLanguage === "sk" ? "Slovak" : "English";
-      const result = await designPath(
+      const material = await researchTopic(
         this.connection,
-        model,
-        selected,
-        language,
-        scope.instructions,
+        await this.model(),
+        topic,
+        this.store.settings().tutorLanguage === "sk" ? "Slovak" : "English",
         (text) => this.emit({ kind: "processing", text }),
       );
-      const snapshot = this.store.create(materials, result.plan, scope);
-      this.store.setting(
-        `coverage:${snapshot.course!.id}`,
-        JSON.stringify(result.coverage),
-      );
-      return snapshot;
+      return this.createPlan(material, { instructions: "" });
     });
+  }
+  private async createPlan(material: Material | Material[], scope: StudyScope) {
+    const materials = materialList(material);
+    const selected = studyMaterials(materials, scope);
+    const model = await this.model();
+    const language =
+      this.store.settings().tutorLanguage === "sk" ? "Slovak" : "English";
+    const result = await designPath(
+      this.connection,
+      model,
+      selected,
+      language,
+      scope.instructions,
+      (text) => this.emit({ kind: "processing", text }),
+    );
+    const snapshot = this.store.create(materials, result.plan, scope);
+    this.store.setting(
+      `coverage:${snapshot.course!.id}`,
+      JSON.stringify(result.coverage),
+    );
+    return snapshot;
   }
   async chat(
     lessonId: string,

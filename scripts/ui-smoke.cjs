@@ -18,6 +18,7 @@ app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
 let nextResponse, pauseStream;
 let quizData;
+let topicTest = false;
 let codeFileSelection = null,
   codeAttachment;
 const load = (file) => import(pathToFileURL(join(root, "dist", file)).href);
@@ -122,6 +123,37 @@ app
       async generate(_model, prompt, _input, delta, options) {
         instructions.push(prompt);
         generationOptions.push(options);
+        if (topicTest) {
+          if (options?.webSearch === "required") {
+            options.evidence?.({ calls: 2, citations: 2 });
+            return (
+              "Euler and Heun solve initial value problems. ".repeat(10) +
+              "\n[Notes](https://example.edu/ode)\n[Textbook](https://textbook.example/ode)"
+            );
+          }
+          if (options?.jsonSchema?.name === "source_inventory")
+            return JSON.stringify({
+              topics: [
+                {
+                  concept: "Euler and Heun",
+                  details: "Compare numerical methods",
+                  references: ["File 1"],
+                },
+              ],
+            });
+          if (options?.jsonSchema?.name === "learning_path")
+            return JSON.stringify({
+              title: "Euler and Heun",
+              lessons: [
+                {
+                  title: "Compare methods",
+                  objective: "Compare Euler and Heun with examples",
+                  references: ["File 1"],
+                  conceptIds: ["1.1"],
+                },
+              ],
+            });
+        }
         if (
           prompt.includes("assessment designer") ||
           prompt.startsWith("Independently audit")
@@ -209,6 +241,12 @@ app
           case "openLink":
             openedLinks.push(value);
             result = true;
+            break;
+          case "source":
+            result = store.source(value);
+            break;
+          case "topic":
+            result = await learning.topic(value);
             break;
           case "transcript":
             result = await learning.plan(
@@ -1201,6 +1239,32 @@ app
     nextResponse = undefined;
     console.info(
       "PASS: code explanations in both modes, exact highlighted source, keyboard focus/Escape, size validation, scaled dialog, levels/focus, saved history, Slovak UI, preserved drafts/attachments/progress and quiz bypass. AI was simulated.",
+    );
+    topicTest = true;
+    store.setting("language", "en");
+    await window.loadFile(join(root, "dist-ui", "index.html"));
+    await click(".new-button");
+    await waitFor("!!document.querySelector('#research-topic')");
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.research-topic-submit').disabled",
+      ),
+      true,
+    );
+    await fill("#research-topic", "Explain Euler and improved Euler methods");
+    await click(".research-topic-submit");
+    await waitFor("document.querySelectorAll('.plan-editor li').length===1");
+    assert.equal(store.source(store.snapshot().sources[0].id).kind, "research");
+    await click(".plan-sources summary");
+    await click(".plan-sources button");
+    await waitFor("!!document.querySelector('.source-dialog[open] a')");
+    await click('.source-dialog [aria-label="Close"]');
+    await textButton("Start learning");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length===1 && !document.querySelector('.messages .spin')",
+    );
+    console.info(
+      "PASS: topic-only learning form, research pipeline, plan preview, clickable sources and starting the first lesson",
     );
   })
   .catch((error) => {

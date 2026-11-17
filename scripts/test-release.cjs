@@ -484,6 +484,23 @@ async function main() {
     pass(
       "Disconnected study question survives a failed real connection attempt and full installed process restart",
     );
+    await textButton("Study mode");
+    await click(".new-button");
+    await waitFor("!!document.querySelector('#research-topic')");
+    await fill("#research-topic", "Explain Euler and improved Euler methods");
+    assert.equal(
+      await client.evaluate("document.querySelector('#research-topic').value"),
+      "Explain Euler and improved Euler methods",
+    );
+    assert.equal(
+      await client.evaluate(
+        "document.querySelector('.research-topic-submit').disabled",
+      ),
+      true,
+    );
+    pass(
+      "Installed new-session topic form accepts a learning request and requires a connected account for research",
+    );
     await close();
     await fs.writeFile(
       path.join(output, "local-update-result.json"),

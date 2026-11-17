@@ -1,5 +1,14 @@
 // Application-owned status/error text. Provider diagnostics remain available verbatim.
 const slovak: Record<string, string> = {
+  "Researching your topic online…": "Vyhľadávam a študujem tému na internete…",
+  "Cross-checking sources and worked examples…":
+    "Porovnávam zdroje a overujem vypočítané príklady…",
+  "Online research could not be verified with at least two cited sources. No learning path was created. Try again or choose a model with web search.":
+    "Nepodarilo sa overiť internetový prieskum aspoň s dvoma citovanými zdrojmi. Plán nebol vytvorený. Skús to znova alebo vyber model s webovým vyhľadávaním.",
+  "Research report is too long. Narrow the topic and try again.":
+    "Výsledok prieskumu je príliš dlhý. Zúž tému a skús to znova.",
+  "Online study report researched and cross-checked with cited sources. AI synthesis can contain mistakes; consult the linked originals.":
+    "Prehľad témy bol vyhľadaný a overený s citovanými zdrojmi. Zhrnutie AI môže obsahovať chyby; dostupné sú odkazy na originály.",
   "Choose one or two files for the same learning session.":
     "Vyber jeden alebo dva súbory pre spoločné štúdium.",
   "This learning session already has two files.":

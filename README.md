@@ -4,7 +4,7 @@ A local-first Windows tutor with a T3 Code-inspired workspace. Import study mate
 
 ## Launch
 
-1. Double-click `release/StudyFlow Setup 0.1.8.exe` and complete the Windows installer.
+1. Double-click `release/StudyFlow Setup 0.1.9.exe` and complete the Windows installer.
 2. Launch **StudyFlow** from its desktop icon or the Start menu. The default installed executable is `%LOCALAPPDATA%/Programs/StudyFlow/StudyFlow.exe`.
 3. Your saved ChatGPT session is restored. If you have not connected an account yet, open **Settings → Continue with ChatGPT** and authorize eligible plan usage in your system browser.
 
@@ -24,6 +24,8 @@ npm start
 If your Windows trust store contains an organizational CA and npm reports a certificate error, set `$env:NODE_OPTIONS='--use-system-ca'` before installing/building. Do not disable TLS verification.
 
 ## Use
+
+In **New learning session → Start with a topic**, describe what you want to learn without uploading a file. **Research topic and create lessons** performs required web research, then a second web-based verification of terminology, formulas and worked examples. Both phases must return completed search calls and at least two provider citation annotations; otherwise no course is saved. Review the saved report and clickable sources before starting the generated lessons. This uses the connected model's web search and does not substitute an offline answer when browsing fails. AI source synthesis can still contain errors.
 
 Use **Normal chat → New chat** to ask any question immediately. Files and images are optional. Each chat is saved automatically; reopen, rename or delete it in the sidebar. Normal Chat never changes course progress. **Study mode** opens the structured lesson workflow below. Both modes use the same ChatGPT connection.
 
