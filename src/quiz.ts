@@ -131,6 +131,32 @@ export const quizSchema = z
   );
 export type QuizData = z.infer<typeof quizSchema>;
 
+// Written tasks need one worked answer, not two copies of the same solution.
+// Choice-only fields and the fixed exercise type are restored locally.
+export function writtenGenerationSchema(
+  count: number,
+  difficulty: "auto" | "easy" | "medium" | "hard",
+) {
+  return z.object({
+    title: z.string().min(1).max(180),
+    questions: z
+      .array(
+        z.object({
+          prompt: z.string().min(10).max(6000),
+          topic: z.string().min(1).max(180),
+          difficulty:
+            difficulty === "auto"
+              ? z.enum(["easy", "medium", "hard"])
+              : z.literal(difficulty),
+          sampleAnswer: z.string().min(10).max(6000),
+          rubric: z.string().min(1).max(4000),
+          references: z.array(z.string().max(200)).max(10),
+        }),
+      )
+      .length(count),
+  });
+}
+
 // Choice generation omits unused written-answer fields and the duplicate overall
 // explanation. Persisted quizzes still use quizSchema, including older banks.
 export function choiceGenerationSchema(
@@ -144,7 +170,6 @@ export function choiceGenerationSchema(
     questions: z
       .array(
         z.object({
-          type: z.literal(type),
           prompt: z.string().min(10).max(6000),
           topic: z.string().min(1).max(180),
           difficulty:

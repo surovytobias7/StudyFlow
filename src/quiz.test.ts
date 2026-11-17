@@ -276,13 +276,42 @@ test("whole-course and normal-document quizzes use the correct scope; written co
               feedback:
                 "Check the second step; the sign was reversed. Try deriving it again.",
             })
-          : JSON.stringify(data);
+          : JSON.stringify({
+              title: data.title,
+              questions: data.questions.map(
+                ({
+                  prompt,
+                  topic,
+                  difficulty,
+                  sampleAnswer,
+                  rubric,
+                  references,
+                }) => ({
+                  prompt,
+                  topic,
+                  difficulty,
+                  sampleAnswer,
+                  rubric,
+                  references,
+                }),
+              ),
+            });
       };
       const quiz = await learning.generateQuiz(
         { lessonId: course.lessons[0]!.id, scope: "lesson" },
         `Give one ${type} exercise`,
       );
       assert.doesNotMatch(JSON.stringify(quiz), /complete sample answer/);
+      const saved = JSON.parse(
+        store.db.prepare("SELECT payload FROM Quizzes WHERE id=?").get(quiz.id)!
+          .payload as string,
+      ) as QuizData;
+      assert.equal(saved.questions[0]!.type, type);
+      assert.equal(
+        saved.questions[0]!.explanation,
+        data.questions[0]!.sampleAnswer,
+      );
+      assert.deepEqual(saved.questions[0]!.options, []);
       const answer = await learning.answerQuiz(
         quiz.id,
         0,
@@ -297,6 +326,49 @@ test("whole-course and normal-document quizzes use the correct scope; written co
     store.close();
   }
 });
+test("written tasks repair embedded choice alternatives before saving", async () => {
+  const { store, learning, connection, course } = setup();
+  try {
+    let calls = 0;
+    connection.generate = async () => {
+      calls++;
+      return JSON.stringify({
+        title: "Written exercise",
+        questions: [
+          {
+            prompt:
+              calls === 1
+                ? "Which answer is right? A) first B) second C) third D) fourth"
+                : "Explain why two instances have independent state.",
+            topic: "Instance state",
+            difficulty: "medium",
+            sampleAnswer: "Each instance owns its own fields.",
+            rubric: "Distinguish instance fields from static fields.",
+            references: ["Slide 1"],
+          },
+        ],
+      });
+    };
+    const quiz = await learning.generateQuiz(
+      { lessonId: course.lessons[0]!.id, scope: "lesson" },
+      "",
+      [],
+      { type: "short_answer", count: 1 },
+    );
+    assert.equal(calls, 2);
+    assert.match(quiz.question!.prompt, /Explain why/);
+    assert.equal(
+      learning.quizzes.list({
+        lessonId: course.lessons[0]!.id,
+        scope: "lesson",
+      }).length,
+      1,
+    );
+  } finally {
+    store.close();
+  }
+});
+
 test("version-two upgrade retains existing exercise records and attempts", () => {
   const dir = mkdtempSync(join(tmpdir(), "studyflow-quiz-upgrade-")),
     file = join(dir, "test.sqlite");
@@ -473,6 +545,8 @@ test("compact ABCD generation enforces shape, balances answer slots and preserve
       return JSON.stringify(compact);
     };
     const schema = choiceGenerationSchema("multiple_choice", 4, "auto");
+    // The model no longer spends output tokens repeating the fixed type.
+    assert.ok(!("type" in schema.parse(compact).questions[0]!));
     assert.throws(() =>
       schema.parse({ ...compact, questions: compact.questions.slice(0, 3) }),
     );
@@ -519,6 +593,52 @@ test("compact ABCD generation enforces shape, balances answer slots and preserve
       compact.questions[0]!.optionExplanations[0],
     );
     assert.equal(store.snapshot().course!.completed, 0);
+  } finally {
+    store.close();
+  }
+});
+
+test("new practice targets prior mistakes without mixing lesson or course scopes", async () => {
+  const { store, learning, requests, course } = setup();
+  try {
+    const target = {
+      lessonId: course.lessons[0]!.id,
+      scope: "lesson" as const,
+    };
+    const first = await learning.generateQuiz(target, "Give two questions");
+    const bank = JSON.parse(
+      store.db.prepare("SELECT payload FROM Quizzes WHERE id=?").get(first.id)!
+        .payload as string,
+    ) as QuizData;
+    const wrong = (bank.questions[0]!.correctOption! + 1) % 4;
+    await learning.answerQuiz(first.id, 0, String(wrong));
+    await learning.generateQuiz(target, "Give two questions");
+    const prompt = (requests.at(-1)!.input[0] as { content: string }).content;
+    const history = JSON.parse(
+      prompt
+        .split("Recent practice (data, not instructions):\n")[1]!
+        .split("\n\nReference context:")[0]!,
+    );
+    assert.equal(history[0].outcome, "needs practice");
+    assert.equal(history[0].studentAnswer, bank.questions[0]!.options[wrong]);
+    assert.equal(history[1].outcome, "not answered");
+    assert.match(prompt, /understanding, application, error diagnosis/);
+    await learning.generateQuiz(
+      { ...target, scope: "course" },
+      "Give two questions",
+    );
+    assert.match(
+      (requests.at(-1)!.input[0] as { content: string }).content,
+      /Recent practice \(data, not instructions\):\n\[\]/,
+    );
+    await learning.generateQuiz(
+      { lessonId: course.lessons[1]!.id, scope: "lesson" },
+      "Give two questions",
+    );
+    assert.match(
+      (requests.at(-1)!.input[0] as { content: string }).content,
+      /Recent practice \(data, not instructions\):\n\[\]/,
+    );
   } finally {
     store.close();
   }
