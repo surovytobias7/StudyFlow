@@ -138,7 +138,10 @@ else {
         closing = true;
         connection.cancel();
         // Let cancellation persist any partial answer before closing SQLite.
-        void learning.whenIdle().finally(() => window?.destroy());
+        void Promise.all([
+          learning.stopPreparation(),
+          learning.whenIdle(),
+        ]).finally(() => window?.destroy());
       });
       ipcMain.handle(
         "studyflow:command",
@@ -166,7 +169,28 @@ else {
             ].includes(String(action))
           )
             return { ok: false, error: initError };
+          const pausePreparation =
+            [
+              "login",
+              "models",
+              "test",
+              "disconnect",
+              "settings",
+              "courseLanguage",
+              "editPlan",
+              "activate",
+              "complete",
+              "undo",
+              "completePath",
+              "reopenPath",
+              "mark",
+              "import",
+              "lessonImport",
+              "activeMode",
+            ].includes(String(action)) ||
+            (action === "snapshot" && typeof value === "string");
           try {
+            if (pausePreparation) await learning.pausePreparation();
             let result;
             switch (action) {
               case "quizList":
@@ -594,6 +618,7 @@ else {
                 result = await connection.disconnect();
                 break;
               case "cancel":
+                learning.cancelPreparation();
                 connection.cancel();
                 result = connectionStatus();
                 break;
@@ -605,12 +630,25 @@ else {
             const message =
               error instanceof Error ? error.message : "Operation failed.";
             return { ok: false, error: message };
+          } finally {
+            if (pausePreparation) {
+              learning.refreshPreparation();
+              learning.resumePreparation();
+            }
           }
         },
       );
       await window.loadFile(fileURLToPath(page));
       window.show();
       window.focus();
+      learning.enablePreparation(
+        () => connection.cancel(),
+        () =>
+          !closing &&
+          !initError &&
+          connection.status().connected &&
+          store.settings().activeMode !== "normal",
+      );
       console.info(
         "StudyFlow window ready:",
         window.isVisible(),
@@ -618,6 +656,7 @@ else {
       );
       app.on("before-quit", () => {
         connection.cancel();
+        void learning.stopPreparation();
       });
       app.on("quit", () => store.close());
       app.on("window-all-closed", () => app.quit());

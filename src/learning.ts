@@ -14,6 +14,7 @@ import { designPath } from "./lesson-planning.js";
 import { researchTopic } from "./topic-research.js";
 import { materialList, studyMaterials } from "./study-materials.js";
 import { Quizzes } from "./quiz-service.js";
+import { PracticePreparation } from "./practice-preparation.js";
 import type { QuizTarget, Practice } from "./quiz.js";
 import {
   parsePlan,
@@ -26,6 +27,7 @@ const searchInstructions = researchInstructions;
 
 export class Learning {
   readonly quizzes: Quizzes;
+  private preparation?: PracticePreparation;
   private busy = false;
   private idle: Promise<void> = Promise.resolve();
   constructor(
@@ -40,20 +42,56 @@ export class Learning {
       (text) => this.emit({ kind: "processing", text }),
     );
   }
+  enablePreparation(cancel: () => void, available: () => boolean) {
+    this.preparation ??= new PracticePreparation(
+      this.store,
+      new Quizzes(this.store, this.connection, () => this.model()),
+      cancel,
+      available,
+    );
+    this.preparation.enable();
+  }
+  refreshPreparation() {
+    this.preparation?.refresh();
+  }
+  pausePreparation() {
+    return this.preparation?.pause() ?? Promise.resolve();
+  }
+  resumePreparation() {
+    this.preparation?.resume();
+  }
+  async stopPreparation() {
+    await this.preparation?.stop();
+  }
+  cancelPreparation() {
+    this.preparation?.cancelCurrent();
+  }
   generateQuiz(
     target: QuizTarget,
     request: string,
     attachments: NormalAttachment[] = [],
     custom: Practice = {},
   ) {
-    return this.exclusive(() =>
-      this.quizzes.generate(target, request, attachments, custom),
-    );
+    const preparedLesson =
+      "lessonId" in target &&
+      target.scope === "lesson" &&
+      !request.trim() &&
+      !attachments.length &&
+      !Object.keys(custom).length
+        ? target.lessonId
+        : undefined;
+    return this.exclusive(async () => {
+      if (preparedLesson) {
+        const ready = await this.quizzes.takePrepared(preparedLesson);
+        if (ready) return ready;
+      }
+      return this.quizzes.generate(target, request, attachments, custom);
+    }, preparedLesson);
   }
   answerQuiz(id: string, index: number, answer: string) {
     return this.exclusive(() => this.quizzes.answer(id, index, answer));
   }
-  private async exclusive<T>(fn: () => Promise<T>) {
+  private async exclusive<T>(fn: () => Promise<T>, joinLesson?: string) {
     if (this.busy)
       throw new Error(
         "Wait for the current tutor response or cancel it first.",
@@ -64,10 +102,15 @@ export class Learning {
       finish = resolve;
     });
     try {
+      if (joinLesson && this.preparation?.isPreparing(joinLesson))
+        this.emit({ kind: "processing", text: "Finishing prepared practice…" });
+      await this.preparation?.pause(joinLesson);
       return await fn();
     } finally {
       this.busy = false;
       finish();
+      this.preparation?.refresh();
+      this.preparation?.resume();
     }
   }
   whenIdle() {

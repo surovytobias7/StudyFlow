@@ -1,5 +1,7 @@
 // Application-owned status/error text. Provider diagnostics remain available verbatim.
 const slovak: Record<string, string> = {
+  "Finishing prepared practice…": "Dokončujem rozpracovanú prípravu cvičení…",
+  "Practice preparation cancelled.": "Príprava cvičení bola zrušená.",
   "Researching your topic online…": "Vyhľadávam a študujem tému na internete…",
   "Cross-checking sources and worked examples…":
     "Porovnávam zdroje a overujem vypočítané príklady…",

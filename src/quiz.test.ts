@@ -115,6 +115,232 @@ function setup(store = new Store(":memory:")) {
     learning: new Learning(store, connection, () => {}),
   };
 }
+
+test("background queue prepares all draft lessons and does not leak progress into the chat", async () => {
+  const { store, connection, course } = setup();
+  const events: unknown[] = [];
+  const learning = new Learning(store, connection, (e) => events.push(e));
+  let calls = 0;
+  connection.generate = async () => {
+    calls++;
+    return preparedFixture();
+  };
+  try {
+    learning.enablePreparation(
+      () => {},
+      () => true,
+    );
+    await eventually(
+      () =>
+        Number(
+          store.db.prepare("SELECT count(*) AS n FROM PreparedPractice").get()!
+            .n,
+        ) === 2,
+    );
+    assert.equal(calls, 2);
+    assert.deepEqual(events, []);
+    assert.equal(store.snapshot().course!.activeLessonId, null);
+    assert.equal(store.snapshot().course!.completed, 0);
+    const prepared = await learning.generateQuiz(
+      { lessonId: course.lessons[0]!.id, scope: "lesson" },
+      "",
+    );
+    assert.equal(prepared.total, 4);
+    assert.equal(calls, 2);
+  } finally {
+    await learning.stopPreparation();
+    store.close();
+  }
+});
+test("cancelling a joined preparation does not restart it as a foreground request", async () => {
+  const { store, learning, connection, course } = setup();
+  let calls = 0;
+  let rejectTask: ((error: Error) => void) | undefined;
+  connection.generate = async () => {
+    calls++;
+    return new Promise<string>((_resolve, reject) => {
+      rejectTask = reject;
+    });
+  };
+  try {
+    learning.enablePreparation(
+      () => rejectTask?.(new Error("Cancelled")),
+      () => true,
+    );
+    await eventually(() => calls === 1);
+    const pending = learning.generateQuiz(
+      { lessonId: course.lessons[0]!.id, scope: "lesson" },
+      "",
+    );
+    learning.cancelPreparation();
+    await assert.rejects(pending, /cancelled/i);
+    assert.equal(calls, 1);
+    assert.equal(
+      store.db.prepare("SELECT count(*) AS n FROM PreparedPractice").get()!.n,
+      0,
+    );
+  } finally {
+    await learning.stopPreparation();
+    store.close();
+  }
+});
+function preparedFixture() {
+  const quiz = fixtureQuiz();
+  quiz.questions = Array.from({ length: 4 }, (_, i) => ({
+    ...quiz.questions[i % 2]!,
+    prompt: `${quiz.questions[i % 2]!.prompt} Scenario ${i + 1}.`,
+  }));
+  return JSON.stringify(quiz);
+}
+async function eventually(check: () => boolean) {
+  const deadline = Date.now() + 4000;
+  while (!check()) {
+    if (Date.now() > deadline)
+      throw new Error("Background task did not settle");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+test("prepared practice survives restart and opens without a generation request or answer leak", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "prepared-practice-"));
+  const file = join(dir, "store.sqlite");
+  let { store, learning, connection, course } = setup(new Store(file));
+  const lessonId = course.lessons[0]!.id;
+  try {
+    let calls = 0;
+    connection.generate = async () => {
+      calls++;
+      return preparedFixture();
+    };
+    await learning.quizzes.prepare(lessonId, () => true);
+    await learning.quizzes.prepare(lessonId, () => true);
+    assert.equal(calls, 1);
+    assert.equal(
+      learning.quizzes.list({ lessonId, scope: "lesson" }).length,
+      0,
+    );
+    store.close();
+    store = new Store(file);
+    learning = new Learning(store, connection, () => {});
+    const ready = await learning.generateQuiz(
+      { lessonId, scope: "lesson" },
+      "",
+    );
+    assert.equal(calls, 1);
+    assert.equal(ready.total, 4);
+    assert.doesNotMatch(
+      JSON.stringify(ready),
+      /correctOption|sampleAnswer|optionExplanations|rubric/,
+    );
+    assert.equal(
+      store.db.prepare("SELECT count(*) AS n FROM PreparedPractice").get()!.n,
+      0,
+    );
+    assert.equal(store.snapshot().course!.completed, 0);
+    await learning.quizzes.prepare(lessonId, () => true);
+    assert.equal(
+      calls,
+      1,
+      "already used lessons do not consume background generations endlessly",
+    );
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+test("prepared practice invalidates changed sources, language and model; explicit requests bypass it", async () => {
+  const { store, learning, connection, course } = setup();
+  const lessonId = course.lessons[0]!.id;
+  try {
+    let calls = 0;
+    connection.generate = async () => {
+      calls++;
+      return preparedFixture();
+    };
+    await learning.quizzes.prepare(lessonId, () => true);
+    const original = await learning.quizzes.preparationKey(lessonId);
+    store.setCourseLanguage(course.course!.id, "en");
+    assert.equal(await learning.quizzes.takePrepared(lessonId), null);
+    store.setCourseLanguage(course.course!.id, null);
+    store.setting("model", "another-model");
+    assert.equal(await learning.quizzes.takePrepared(lessonId), null);
+    store.setting("model", "fixture-model");
+    store.db
+      .prepare(
+        "UPDATE SourceMaterials SET text=text || ' added evidence' WHERE courseId=?",
+      )
+      .run(course.course!.id);
+    assert.notEqual(await learning.quizzes.preparationKey(lessonId), original);
+    assert.equal(await learning.quizzes.takePrepared(lessonId), null);
+    await learning.quizzes.prepare(lessonId, () => true);
+    await learning.generateQuiz(
+      { lessonId, scope: "lesson" },
+      "Give four questions focusing on objects",
+    );
+    assert.equal(calls, 3, "explicit requests generate their own tailored set");
+    const other = course.lessons[1]!.id;
+    await learning.quizzes.prepare(other, () => false);
+    assert.equal(
+      store.db
+        .prepare("SELECT 1 FROM PreparedPractice WHERE lessonId=?")
+        .get(other),
+      undefined,
+    );
+  } finally {
+    store.close();
+  }
+});
+test("background preparation yields to chat, resumes, and is quiet; opening a running set joins it", async () => {
+  const { store, learning, connection, course } = setup();
+  const lessonId = course.lessons[0]!.id;
+  let rejectTask: ((error: Error) => void) | undefined;
+  let finishTask: ((text: string) => void) | undefined;
+  let calls = 0,
+    cancels = 0;
+  connection.generate = async (_m, instructions) => {
+    calls++;
+    if (instructions.includes("assessment designer"))
+      return new Promise<string>((resolve, reject) => {
+        finishTask = resolve;
+        rejectTask = reject;
+      });
+    return "A complete explanation of instance state.";
+  };
+  try {
+    store.activate(lessonId);
+    learning.enablePreparation(
+      () => {
+        cancels++;
+        rejectTask?.(new Error("Cancelled"));
+      },
+      () => true,
+    );
+    await eventually(() => calls === 1);
+    await learning.chat(lessonId, "Explain state");
+    assert.equal(cancels, 1);
+    assert.equal(
+      store.messages(lessonId).at(-1)!.content,
+      "A complete explanation of instance state.",
+    );
+    assert.equal(
+      store.db.prepare("SELECT count(*) AS n FROM PreparedPractice").get()!.n,
+      0,
+    );
+    await eventually(() => calls === 3);
+    const pending = learning.generateQuiz({ lessonId, scope: "lesson" }, "");
+    finishTask!(preparedFixture());
+    const view = await pending;
+    assert.equal(
+      calls,
+      3,
+      "opening a running preparation must not start a duplicate request",
+    );
+    assert.equal(cancels, 1);
+    assert.equal(view.total, 4);
+  } finally {
+    await learning.stopPreparation();
+    store.close();
+  }
+});
 test("quiz schema rejects ambiguous structural answers and never treats ordinary explanations as quiz requests", () => {
   assert.equal(parseQuiz(JSON.stringify(fixtureQuiz())).questions.length, 2);
   const invalid = fixtureQuiz();
@@ -379,7 +605,9 @@ test("version-two upgrade retains existing exercise records and attempts", () =>
       "Existing free-form exercise",
     );
     store.attempt(id, "My answer", "Existing feedback");
-    store.db.exec("DROP TABLE Quizzes; PRAGMA user_version=2;");
+    store.db.exec(
+      "DROP TABLE PreparedPractice; DROP TABLE Quizzes; PRAGMA user_version=2;",
+    );
     store.close();
     store = new Store(file);
     assert.equal(
@@ -388,7 +616,7 @@ test("version-two upgrade retains existing exercise records and attempts", () =>
           user_version: number;
         }
       ).user_version,
-      3,
+      4,
     );
     assert.equal(
       store.db.prepare("SELECT count(*) AS n FROM Exercises").get()!.n,

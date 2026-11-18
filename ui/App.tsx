@@ -2169,6 +2169,12 @@ export default function App() {
                         "krátkych lekcií. Uprav poradie alebo názvy a začni.",
                       )}
                     </p>
+                    <p className="hint">
+                      {t(
+                        "Practice sets are prepared in the background, starting with the first lesson. Ready sets open immediately and stay saved after restart.",
+                        "Cvičenia sa pripravujú na pozadí od prvej lekcie. Hotové sady otvoríš okamžite a zostanú uložené aj po reštarte.",
+                      )}
+                    </p>
                     <label>
                       {t("Course title", "Názov kurzu")}
                       <input

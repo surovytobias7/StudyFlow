@@ -24,7 +24,7 @@ export class Store {
     const version = (
       this.db.prepare("PRAGMA user_version").get() as { user_version: number }
     ).user_version;
-    if (version > 3)
+    if (version > 4)
       throw new Error("This database requires a newer version of StudyFlow.");
     if (version === 0)
       this.db.exec(`BEGIN;
@@ -62,6 +62,10 @@ export class Store {
       CREATE INDEX quiz_lesson ON Quizzes(lessonId,createdAt);
       CREATE INDEX quiz_chat ON Quizzes(conversationId,createdAt);
       PRAGMA user_version=3; COMMIT;`);
+    if (version < 4)
+      this.db.exec(`BEGIN;
+      CREATE TABLE PreparedPractice(lessonId TEXT PRIMARY KEY REFERENCES Lessons(id) ON DELETE CASCADE,cacheKey TEXT NOT NULL,payload TEXT NOT NULL,createdAt TEXT NOT NULL);
+      PRAGMA user_version=4; COMMIT;`);
   }
   close() {
     this.db.close();
