@@ -10,6 +10,7 @@ import type {
   NormalConversation,
   NormalMessage,
   NormalSnapshot,
+  ReviewLesson,
   Plan,
   Snapshot,
 } from "./domain.js";
@@ -101,7 +102,7 @@ export class Store {
   courses(): Course[] {
     return this.db
       .prepare(
-        `SELECT c.*,count(l.id) total,coalesce(sum(p.status='completed'),0) completed FROM Courses c LEFT JOIN Lessons l ON l.courseId=c.id LEFT JOIN LessonProgress p ON p.lessonId=l.id GROUP BY c.id ORDER BY c.createdAt DESC`,
+        `SELECT c.*,count(l.id) total,coalesce(sum(p.status='completed'),0) completed,coalesce(sum(p.status='needs_review'),0) review,(SELECT a.title FROM Lessons a WHERE a.id=c.activeLessonId) activeLessonTitle,(SELECT a.position FROM Lessons a WHERE a.id=c.activeLessonId) activeLessonPosition FROM Courses c LEFT JOIN Lessons l ON l.courseId=c.id LEFT JOIN LessonProgress p ON p.lessonId=l.id GROUP BY c.id ORDER BY c.createdAt DESC`,
       )
       .all() as unknown as Course[];
   }
@@ -167,7 +168,15 @@ export class Store {
         : [],
       settings,
       normalConversations: this.normalConversations(),
+      reviewQueue: this.reviewQueue(),
     };
+  }
+  private reviewQueue(): ReviewLesson[] {
+    return this.db
+      .prepare(
+        `SELECT l.courseId,c.title courseTitle,l.id lessonId,l.title,l.position FROM Lessons l JOIN LessonProgress p ON p.lessonId=l.id JOIN Courses c ON c.id=l.courseId WHERE p.status='needs_review' ORDER BY c.createdAt DESC,l.position LIMIT 50`,
+      )
+      .all() as unknown as ReviewLesson[];
   }
   private normalConversations(): NormalConversation[] {
     return this.db

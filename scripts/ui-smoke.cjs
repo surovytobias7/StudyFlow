@@ -556,6 +556,41 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Classes' && !document.querySelector('.messages .spin')",
     );
     assert.equal(store.lesson(one).status, "completed");
+    // Overview: continue card, review queue and course review badge.
+    const two = store.snapshot().lessons[1].id;
+    const twoStatus = store.lesson(two).status;
+    store.mark(two, "needs_review");
+    const beforeOverviewAI = instructions.length;
+    await textButton("Prehľad");
+    await waitFor(
+      "document.querySelector('.continue-card h2')?.textContent === 'OOP' && document.querySelector('.review-item strong')?.textContent === 'Properties' && !!document.querySelector('.course-card .review-badge')",
+      "overview continue card and review queue",
+    );
+    assert.equal(
+      await evaluate("document.querySelectorAll('.stats strong')[1].textContent"),
+      "1",
+    );
+    window.webContents.invalidate();
+    await evaluate(
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    writeFileSync(
+      join(root, "artifacts", "overview.png"),
+      (await window.webContents.capturePage()).toPNG(),
+    );
+    await click(".review-item");
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
+      "review item opens its lesson",
+    );
+    assert.equal(instructions.length, beforeOverviewAI);
+    store.mark(two, twoStatus);
+    await click(".lesson-open", 0);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Classes' && !document.querySelector('.messages .spin')",
+    );
+    assert.equal(store.lesson(two).status, twoStatus);
     const beforePathAI = instructions.length;
     const beforePath = store.snapshot();
     await click(".path-menu summary");
@@ -832,7 +867,7 @@ app
       "PASS: focused learning form, selected range, plan preview, start lesson and independent persisted scope",
     );
     const quizProgress = store.snapshot().course.completed;
-    await textButton("Quiz");
+    await textButton("Check my understanding");
 
     await waitFor(
       "document.querySelectorAll('.quiz-option').length===4 && !document.querySelector('.quiz-loading')",
@@ -916,7 +951,7 @@ app
     await click('[aria-label="Close quiz"]');
     await window.loadFile(join(root, "dist-ui", "index.html"));
     await waitFor("!!document.querySelector('.lesson-heading')");
-    await textButton("Quiz");
+    await textButton("Check my understanding");
     await waitFor(
       "!!document.querySelector('.quiz-feedback.incorrect') && !document.querySelector('.quiz-loading')",
     );
