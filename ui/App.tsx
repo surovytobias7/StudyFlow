@@ -2724,8 +2724,8 @@ export default function App() {
                             <div className="retry-explanation" role="status">
                               <span>
                                 {t(
-                                  // Neutral: a failed explanation that saved no
-                                  // text cannot be told apart from no attempt.
+                                  // Neutral: after a question with no reply, a saved
+                                  // partial may be its answer or a lesson explanation.
                                   "This lesson doesn't have a complete explanation yet.",
                                   "Táto lekcia ešte nemá úplné vysvetlenie.",
                                 )}
