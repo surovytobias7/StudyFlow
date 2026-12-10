@@ -58,7 +58,18 @@ export type Course = {
   started: number;
   total: number;
   completed: number;
+  /** Lessons the student marked for review. */
+  review?: number;
+  activeLessonTitle?: string | null;
+  activeLessonPosition?: number | null;
   aiLanguage?: "en" | "sk" | null;
+};
+export type ReviewLesson = {
+  courseId: string;
+  courseTitle: string;
+  lessonId: string;
+  title: string;
+  position: number;
 };
 export type Material = {
   id: string;
@@ -76,12 +87,15 @@ export type Snapshot = {
   sources: { id: string; name: string; warning: string }[];
   settings: Record<string, string>;
   normalConversations?: NormalConversation[];
+  /** Lessons marked "needs review" across all courses, for the overview. */
+  reviewQueue?: ReviewLesson[];
 };
 export const settingsSchema = z.object({
   language: z.enum(["en", "sk"]),
   tutorLanguage: z.enum(["en", "sk"]),
   theme: z.enum(["dark", "light"]),
   model: z.string().max(200),
+  lessonStart: z.enum(["explain", "choose"]).optional(),
 });
 export const languageOverride = z.enum(["en", "sk"]).nullable();
 export const attachmentSchema = z

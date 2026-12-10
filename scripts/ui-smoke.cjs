@@ -16,7 +16,7 @@ const root = join(__dirname, "..");
 const temp = mkdtempSync(join(tmpdir(), "studyflow-native-"));
 app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
-let nextResponse, pauseStream;
+let nextResponse, pauseStream, failAfterDelta;
 let quizData;
 let topicTest = false;
 let codeFileSelection = null,
@@ -187,6 +187,10 @@ app
           `${prompt.includes("Respond in Slovak") ? "Slovenská odpoveď" : "English answer"}\n\n**Clear explanation**\n\n\`\`\`typescript\nconst answer = 42;\n\`\`\`\n\n\\(x^2 + 1\\)`;
         for (const part of [response.slice(0, 20), response.slice(20)]) {
           delta(part);
+          if (failAfterDelta) {
+            failAfterDelta = false;
+            throw new Error("Simulated stream failure.");
+          }
           if (pauseStream) await pauseStream;
           await new Promise((r) => setTimeout(r, 35));
         }
@@ -556,6 +560,137 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Classes' && !document.querySelector('.messages .spin')",
     );
     assert.equal(store.lesson(one).status, "completed");
+    // Overview: continue card, review queue and course review badges.
+    const oopId = store.snapshot().course.id;
+    const two = store.snapshot().lessons[1].id;
+    const twoStatus = store.lesson(two).status;
+    store.mark(two, "needs_review");
+    const other = store.create(
+      {
+        id: randomUUID(),
+        name: "Linear algebra notes",
+        kind: "txt",
+        text: "[Page 1] Vectors. [Page 2] Matrices.",
+        images: [],
+        warning: "",
+      },
+      {
+        title: "Linear algebra",
+        lessons: ["Vectors", "Matrices", "Determinants"].map((title) => ({
+          title,
+          objective: title,
+          references: ["Page 1"],
+        })),
+      },
+    );
+    store.mark(other.lessons[1].id, "needs_review");
+    store.setting("activeCourse", oopId);
+    const beforeOverviewAI = instructions.length;
+    const reviewItem = (title) =>
+      `[...document.querySelectorAll('.review-item')].find((b) => b.querySelector('strong')?.textContent === ${JSON.stringify(title)})`;
+    await textButton("Prehľad");
+    await waitFor(
+      `document.querySelector('.continue-card h2')?.textContent === 'OOP' && !!(${reviewItem("Properties")}) && !!(${reviewItem("Matrices")}) && document.querySelectorAll('.course-card .review-badge').length === 2`,
+      "overview continue card and review queue",
+    );
+    assert.equal(
+      await evaluate("document.querySelectorAll('.stats strong')[1].textContent"),
+      "2",
+    );
+    window.webContents.invalidate();
+    await evaluate(
+      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    writeFileSync(
+      join(root, "artifacts", "overview.png"),
+      (await window.webContents.capturePage()).toPNG(),
+    );
+    // An unexplained review lesson in another course opens without a tutor
+    // explanation request, receives focus and does not show the other
+    // course's completion Undo. (Background prepared practice is outside this
+    // mock IPC and behaves as for any lesson navigation.)
+    await evaluate(`(${reviewItem("Matrices")}).click()`);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.lesson-start') && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
+      "unexplained review lesson opens without an explanation",
+    );
+    await waitFor(
+      "document.activeElement === document.querySelector('.lesson-heading h1')",
+      "focus moves to the opened lesson heading",
+    );
+    assert.equal(await evaluate("!!document.querySelector('.undo')"), false);
+    assert.equal(instructions.length, beforeOverviewAI);
+    // "Let me choose" lesson start: navigation does not request an explanation,
+    // and the start screen offers the warm-up instead of a duplicate quiz button.
+    store.setting("lessonStart", "choose");
+    await click(".lesson-open", 0);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Vectors' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+      "choose mode shows the lesson start screen",
+    );
+    assert.equal(instructions.length, beforeOverviewAI);
+    assert.equal(await evaluate("!!document.querySelector('.check-button')"), false);
+    await textButton("Vysvetli túto lekciu");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin') && !!document.querySelector('.check-button')",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 1);
+    // A streamed explanation that fails shows its retry without reopening.
+    await click(".lesson-open", 1);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+    );
+    failAfterDelta = true;
+    await textButton("Vysvetli túto lekciu");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Skúsiť vysvetlenie znova' && document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
+      "interrupted explanation offers a retry immediately",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 2);
+    await click(".retry-explanation button");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length === 2 && !document.querySelector('.retry-explanation') && !document.querySelector('.messages .spin')",
+      "retry produces a complete explanation",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 3);
+    // A failed question without any explanation attempt offers Explain, not Retry.
+    await click(".lesson-open", 2);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Determinants' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+    );
+    failAfterDelta = true;
+    await fill(".composer textarea", "What is a determinant?");
+    await click(".composer button[type=submit]");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Vysvetli túto lekciu' && !document.querySelector('.messages .spin')",
+      "unanswered question offers an explanation, not a retry",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 4);
+    // An explanation attempt after that failed question is recognised as one.
+    failAfterDelta = true;
+    await click(".retry-explanation button");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Skúsiť vysvetlenie znova' && !document.querySelector('.messages .spin')",
+      "explanation attempt after a question offers a retry",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 5);
+    store.setting("lessonStart", "explain");
+    // Return to OOP through its review item; Undo belongs to OOP again.
+    await textButton("Prehľad");
+    await waitFor(`!!(${reviewItem("Properties")})`);
+    await evaluate(`(${reviewItem("Properties")}).click()`);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
+      "review item opens its lesson",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 5);
+    store.mark(two, twoStatus);
+    await click(".lesson-open", 0);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Classes' && !document.querySelector('.messages .spin')",
+    );
+    assert.equal(store.lesson(two).status, twoStatus);
     const beforePathAI = instructions.length;
     const beforePath = store.snapshot();
     await click(".path-menu summary");
@@ -816,7 +951,7 @@ app
       JSON.parse(store.settings()[`scope:${store.snapshot().course.id}`]),
       { instructions: "Only polymorphism", from: 2, to: 2 },
     );
-    assert.equal(store.courses().length, 2);
+    assert.equal(store.courses().length, 3); // OOP, Linear algebra (overview fixture), Focused OOP
     await textButton("Start learning");
     await waitFor(
       "document.querySelectorAll('.messages .message').length===1 && !document.querySelector('.messages .spin')",
@@ -832,7 +967,7 @@ app
       "PASS: focused learning form, selected range, plan preview, start lesson and independent persisted scope",
     );
     const quizProgress = store.snapshot().course.completed;
-    await textButton("Quiz");
+    await textButton("Check my understanding");
 
     await waitFor(
       "document.querySelectorAll('.quiz-option').length===4 && !document.querySelector('.quiz-loading')",
@@ -916,7 +1051,7 @@ app
     await click('[aria-label="Close quiz"]');
     await window.loadFile(join(root, "dist-ui", "index.html"));
     await waitFor("!!document.querySelector('.lesson-heading')");
-    await textButton("Quiz");
+    await textButton("Check my understanding");
     await waitFor(
       "!!document.querySelector('.quiz-feedback.incorrect') && !document.querySelector('.quiz-loading')",
     );
@@ -999,7 +1134,7 @@ app
     await waitFor(
       "document.querySelectorAll('.quiz-option').length===4 && !document.querySelector('.quiz-loading')",
     );
-    assert.equal(store.courses().length, 2);
+    assert.equal(store.courses().length, 3);
     await click('[aria-label="Close quiz"]');
     console.info(
       "PASS: interactive A-D quiz, hidden answers, wrong/correct feedback, keyboard focus/Enter next, persisted resume, score/mistake review, written code feedback, natural-language Normal Chat quiz and unchanged lesson progress",

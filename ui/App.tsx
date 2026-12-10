@@ -33,13 +33,13 @@ import {
   RotateCcw,
   Lightbulb,
   Code,
-  Dumbbell,
   PanelRightClose,
   PanelRightOpen,
   PanelLeft,
   ArrowDown,
   Globe,
   ListChecks,
+  Play,
 } from "lucide-react";
 import type {
   Snapshot,
@@ -301,7 +301,10 @@ export default function App() {
   const [title, setTitle] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [search, setSearch] = useState("");
-  const [undo, setUndo] = useState("");
+  const [undo, setUndo] = useState<{ id: string; courseId: string } | null>(
+    null,
+  );
+  const [focusLesson, setFocusLesson] = useState(false);
   const [pathConfirmation, setPathConfirmation] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [pathUndo, setPathUndo] = useState<{
@@ -456,10 +459,11 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function explain(snapshot: Snapshot) {
+  async function explain(snapshot: Snapshot, force = false) {
     const id = snapshot.course?.activeLessonId;
     if (
       !id ||
+      (!force && snapshot.settings.lessonStart === "choose") ||
       snapshot.messages.some(
         (m) => m.role === "assistant" && m.status === "complete",
       )
@@ -476,6 +480,15 @@ export default function App() {
           mode: "chat",
         }),
       );
+    } catch (error) {
+      // Show any partial explanation saved as interrupted, then report the
+      // original error.
+      if (snapshot.course)
+        await call<Snapshot>("snapshot", snapshot.course.id).then(
+          setData,
+          () => undefined,
+        );
+      throw error;
     } finally {
       setStudyResponding(false);
       setStream("");
@@ -577,22 +590,24 @@ export default function App() {
       }
     });
   }
-  function navigate(id: string) {
+  function navigate(id: string, { explainNow = true, focus = false } = {}) {
     if (matchMedia("(max-width: 850px)").matches) setPathVisible(false);
     void run(async () => {
       await call("activeMode", "study");
       const snapshot = await call<Snapshot>("activate", id);
       setData(snapshot);
       setView("learn");
-      await explain(snapshot);
+      if (focus) setFocusLesson(true);
+      if (explainNow) await explain(snapshot);
     });
   }
-  function openCourse(id: string) {
+  function openCourse(id: string, focus = false) {
     void run(async () => {
       await call("activeMode", "study");
       const snapshot = await call<Snapshot>("snapshot", id);
       setData(snapshot);
       setView("learn");
+      if (focus) setFocusLesson(true);
     });
   }
   function chat(
@@ -653,7 +668,7 @@ export default function App() {
         operationId,
       });
       setData(snapshot);
-      setUndo(operationId);
+      setUndo({ id: operationId, courseId: snapshot.course?.id ?? "" });
       await explain(snapshot);
     });
   }
@@ -701,6 +716,7 @@ export default function App() {
         tutorLanguage: data.settings.tutorLanguage,
         theme: data.settings.theme,
         model: data.settings.model,
+        lessonStart: data.settings.lessonStart ?? "explain",
         ...patch,
       };
       setData(await call<Snapshot>("settings", settings));
@@ -727,16 +743,6 @@ export default function App() {
       ),
     },
     {
-      icon: Dumbbell,
-      en: "Try an exercise",
-      sk: "Precvičiť",
-      prompt: t(
-        "Give me one exercise without revealing the solution.",
-        "Daj mi jedno cvičenie bez prezradenia riešenia.",
-      ),
-      mode: "exercise",
-    },
-    {
       icon: Sparkles,
       en: "Go deeper",
       sk: "Podrobnejšie",
@@ -745,17 +751,38 @@ export default function App() {
         "Vysvetli tento koncept podrobnejšie.",
       ),
     },
-    {
-      icon: MessageSquare,
-      en: "Test me",
-      sk: "Otestuj ma",
-      prompt: t(
-        "Ask one short question to test my understanding. Wait for my answer.",
-        "Polož mi jednu krátku otázku na overenie porozumenia. Počkaj na moju odpoveď.",
-      ),
-      mode: "exercise",
-    },
   ];
+  useEffect(() => {
+    if (!focusLesson || view !== "learn" || !data.course) return;
+    // Wait for the destination's own heading; stale plan state can render
+    // a different page for one commit after switching courses.
+    const destination = !data.course.started
+      ? ".plan-page h1"
+      : data.course.activeLessonId
+        ? ".lesson-heading h1"
+        : ".completion h1";
+    const target = document.querySelector<HTMLElement>(destination);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    setFocusLesson(false);
+  }, [focusLesson, view, data, plan]);
+  const totals = data.courses.reduce(
+    (sum, course) => ({
+      completed: sum.completed + course.completed,
+      review: sum.review + (course.review ?? 0),
+      ahead: sum.ahead + course.total - course.completed,
+    }),
+    { completed: 0, review: 0, ahead: 0 },
+  );
+  const reviewQueue = data.reviewQueue ?? [];
+  const unfinished = data.courses.filter(
+    (course) => course.total > 0 && course.completed < course.total,
+  );
+  const continueCourse =
+    unfinished.find((course) => course.id === data.settings.activeCourse) ??
+    unfinished.find((course) => course.started) ??
+    unfinished[0] ??
+    null;
   const languageControl = (
     <label className="lesson-language">
       {t("AI response language", "Jazyk odpovedí AI")}
@@ -807,7 +834,7 @@ export default function App() {
               setData(
                 await call<Snapshot>("completePath", { courseId, operationId }),
               );
-              setUndo("");
+              setUndo(null);
               setPathUndo({ courseId, operationId });
               setPathConfirmation(false);
             })
@@ -1643,38 +1670,170 @@ export default function App() {
                   {t("New session", "Nové štúdium")}
                 </button>
               </div>
-              <div className="stats">
-                <div>
-                  <strong>{data.courses.length}</strong>
-                  <span>{t("Courses", "Kurzov")}</span>
+              {continueCourse && (
+                <section
+                  className="continue-card"
+                  aria-labelledby="continue-title"
+                >
+                  <div className="continue-copy">
+                    <span className="eyebrow">
+                      <Play size={11} aria-hidden="true" />
+                      {continueCourse.started
+                        ? t(
+                            "CONTINUE WHERE YOU LEFT OFF",
+                            "POKRAČUJ TAM, KDE SI SKONČIL",
+                          )
+                        : t("READY TO START", "PRIPRAVENÉ NA ŠTART")}
+                    </span>
+                    <h2 id="continue-title">{continueCourse.title}</h2>
+                    <p className="continue-lesson">
+                      {continueCourse.activeLessonTitle
+                        ? `${t("Lesson", "Lekcia")} ${(continueCourse.activeLessonPosition ?? 0) + 1} · ${continueCourse.activeLessonTitle}`
+                        : continueCourse.started
+                          ? t(
+                              "Choose the next lesson from your learning path.",
+                              "Vyber si ďalšiu lekciu zo študijného plánu.",
+                            )
+                          : t(
+                              "Review the learning path, then start lesson 1.",
+                              "Prezri si študijný plán a začni 1. lekciou.",
+                            )}
+                    </p>
+                    <div
+                      className="progress-track"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={continueCourse.total}
+                      aria-valuenow={continueCourse.completed}
+                      aria-label={t("Course progress", "Postup v kurze")}
+                    >
+                      <span
+                        style={{
+                          width: `${continueCourse.total ? (continueCourse.completed / continueCourse.total) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                    <small className="muted">
+                      {continueCourse.completed} / {continueCourse.total}{" "}
+                      {t("lessons completed", "lekcií dokončených")}
+                    </small>
+                  </div>
+                  <button
+                    className="primary continue-button"
+                    disabled={busy}
+                    onClick={() => openCourse(continueCourse.id, true)}
+                  >
+                    {!continueCourse.started
+                      ? t("Open path", "Otvoriť plán")
+                      : continueCourse.activeLessonTitle
+                        ? t("Continue", "Pokračovať")
+                        : t("Choose a lesson", "Vybrať lekciu")}
+                    <ArrowRight size={16} />
+                  </button>
+                </section>
+              )}
+              {data.courses.length > 0 && (
+                <div className="stats">
+                  <div>
+                    <span className="stat-icon done">
+                      <Check size={15} aria-hidden="true" />
+                    </span>
+                    <strong>{totals.completed}</strong>
+                    <span>{t("Lessons completed", "Dokončených lekcií")}</span>
+                  </div>
+                  <div>
+                    <span className="stat-icon review">
+                      <RotateCcw size={15} aria-hidden="true" />
+                    </span>
+                    <strong>{totals.review}</strong>
+                    <span>{t("Marked for review", "Na zopakovanie")}</span>
+                  </div>
+                  <div>
+                    <span className="stat-icon">
+                      <BookOpen size={15} aria-hidden="true" />
+                    </span>
+                    <strong>{totals.ahead}</strong>
+                    <span>{t("Lessons ahead", "Zostávajúcich lekcií")}</span>
+                  </div>
                 </div>
-                <div>
-                  <strong>
-                    {data.courses.reduce((n, c) => n + c.completed, 0)}
-                  </strong>
-                  <span>{t("Lessons completed", "Dokončených lekcií")}</span>
-                </div>
-                <div>
-                  <strong>
-                    {data.courses.reduce(
-                      (n, c) => n + c.total - c.completed,
-                      0,
-                    )}
-                  </strong>
-                  <span>{t("Lessons ahead", "Zostávajúcich lekcií")}</span>
-                </div>
-              </div>
-              <h2>{t("Your courses", "Tvoje kurzy")}</h2>
+              )}
+              {reviewQueue.length > 0 && (
+                <section
+                  className="review-queue"
+                  aria-labelledby="review-title"
+                >
+                  <div className="section-title">
+                    <h2 id="review-title">
+                      {t("Ready to review", "Pripravené na zopakovanie")}
+                    </h2>
+                    <span className="muted">
+                      {t(
+                        "Testing yourself beats rereading. Open a lesson and take a short quiz.",
+                        "Otestovať sa je účinnejšie než čítať znova. Otvor lekciu a daj si krátky kvíz.",
+                      )}
+                    </span>
+                  </div>
+                  <ul>
+                    {reviewQueue.slice(0, 6).map((item) => (
+                      <li key={item.lessonId}>
+                        <button
+                          className="review-item"
+                          disabled={busy}
+                          onClick={() =>
+                            navigate(item.lessonId, {
+                              explainNow: false,
+                              focus: true,
+                            })
+                          }
+                        >
+                          <span className="review-item-icon">
+                            <RotateCcw size={14} aria-hidden="true" />
+                          </span>
+                          <span className="review-item-text">
+                            <strong>{item.title}</strong>
+                            <small>
+                              {item.courseTitle} · {t("Lesson", "Lekcia")}{" "}
+                              {item.position + 1}
+                            </small>
+                          </span>
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {totals.review > 6 && (
+                    <p className="hint">
+                      {t(
+                        `${totals.review - 6} more in your courses.`,
+                        `Ďalšie v kurzoch: ${totals.review - 6}.`,
+                      )}
+                    </p>
+                  )}
+                </section>
+              )}
+              {data.courses.length > 0 && (
+                <h2 className="courses-title">
+                  {t("Your courses", "Tvoje kurzy")}
+                </h2>
+              )}
               {data.courses.length ? (
                 <div className="course-grid">
                   {data.courses.map((course) => (
                     <button
-                      className={`course-card ${course.completed === course.total ? "course-complete" : ""}`}
+                      className={`course-card ${course.total > 0 && course.completed === course.total ? "course-complete" : ""}`}
                       key={course.id}
                       disabled={busy}
                       onClick={() => openCourse(course.id)}
                     >
-                      <BookOpen size={20} />
+                      <div className="course-card-top">
+                        <BookOpen size={20} />
+                        {(course.review ?? 0) > 0 && (
+                          <span className="review-badge">
+                            <RotateCcw size={11} aria-hidden="true" />
+                            {course.review} {t("to review", "na zopakovanie")}
+                          </span>
+                        )}
+                      </div>
                       <h3>{course.title}</h3>
                       <p>
                         {course.completed} / {course.total}{" "}
@@ -1721,6 +1880,29 @@ export default function App() {
                       "Pridaj prezentáciu, poznámky alebo učebnicu. Tvoj tútor ich rozdelí na malé lekcie s priestorom na každú otázku.",
                     )}
                   </p>
+                  <ol className="how-it-works">
+                    <li>
+                      <Upload size={15} aria-hidden="true" />
+                      {t(
+                        "Import a PDF, slides, notes, a webpage or just a topic",
+                        "Importuj PDF, prezentáciu, poznámky, web alebo len tému",
+                      )}
+                    </li>
+                    <li>
+                      <List size={15} aria-hidden="true" />
+                      {t(
+                        "Review the lesson plan built from all of it",
+                        "Prezri si plán lekcií zostavený z celého materiálu",
+                      )}
+                    </li>
+                    <li>
+                      <ListChecks size={15} aria-hidden="true" />
+                      {t(
+                        "Learn one lesson at a time and check your understanding",
+                        "Uč sa po jednej lekcii a over si porozumenie",
+                      )}
+                    </li>
+                  </ol>
                   <button className="primary" onClick={() => showStudy("new")}>
                     <Plus size={16} />
                     {t("Create your first course", "Vytvoriť prvý kurz")}
@@ -2133,6 +2315,39 @@ export default function App() {
                 </label>
               </section>
               <section className="settings-section">
+                <h2>{t("Studying", "Štúdium")}</h2>
+                <label>
+                  {t("When a lesson opens", "Keď sa otvorí lekcia")}
+                  <select
+                    className="lesson-start-setting"
+                    disabled={busy}
+                    value={data.settings.lessonStart ?? "explain"}
+                    onChange={(e) =>
+                      saveSettings({ lessonStart: e.target.value })
+                    }
+                  >
+                    <option value="explain">
+                      {t(
+                        "Explain it automatically",
+                        "Automaticky ju vysvetliť",
+                      )}
+                    </option>
+                    <option value="choose">
+                      {t(
+                        "Let me choose: explanation or warm-up quiz",
+                        "Nechaj ma vybrať: vysvetlenie alebo rozcvičkový kvíz",
+                      )}
+                    </option>
+                  </select>
+                </label>
+                <p className="hint">
+                  {t(
+                    "Answering a few questions before the explanation, even wrongly, helps you remember the lesson.",
+                    "Odpovedať na pár otázok pred vysvetlením, aj nesprávne, pomáha zapamätať si lekciu.",
+                  )}
+                </p>
+              </section>
+              <section className="settings-section">
                 <h2>
                   {t("Your data stays with you", "Tvoje dáta zostávajú u teba")}
                 </h2>
@@ -2156,7 +2371,7 @@ export default function App() {
                     <span className="section-icon">
                       <List size={24} />
                     </span>
-                    <h1>
+                    <h1 tabIndex={-1}>
                       {t(
                         "Your learning path is ready.",
                         "Tvoj študijný plán je pripravený.",
@@ -2326,11 +2541,7 @@ export default function App() {
                             {data.lessons.length}
                           </span>
                           <span
-                            className={
-                              lesson.status === "completed"
-                                ? "status-pill completed"
-                                : "status-pill"
-                            }
+                            className={`status-pill ${lesson.status === "completed" ? "completed" : lesson.status === "needs_review" ? "review" : ""}`}
                           >
                             {lesson.status === "completed"
                               ? t("Completed", "Dokončená")
@@ -2341,7 +2552,7 @@ export default function App() {
                         </div>
                         {languageControl}
                       </div>
-                      <h1>{lesson.title}</h1>
+                      <h1 tabIndex={-1}>{lesson.title}</h1>
 
                       <div className="lesson-subtitle">
                         <span>
@@ -2384,12 +2595,35 @@ export default function App() {
                                 "Spusti vysvetlenie a potom sa pýtaj. Zostaneme pri tejto lekcii, kým nebudeš pripravený.",
                               )}
                             </p>
-                            <button
-                              className="primary"
-                              onClick={() => void run(() => explain(data))}
-                            >
-                              {t("Explain this lesson", "Vysvetli túto lekciu")}
-                            </button>
+                            <div className="lesson-start-actions">
+                              <button
+                                className="primary"
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
+                              >
+                                {t(
+                                  "Explain this lesson",
+                                  "Vysvetli túto lekciu",
+                                )}
+                              </button>
+                              <button
+                                className="secondary"
+                                onClick={() => void openQuiz()}
+                              >
+                                <ListChecks size={15} aria-hidden="true" />
+                                {t(
+                                  "Warm-up quiz first",
+                                  "Najprv rozcvičkový kvíz",
+                                )}
+                              </button>
+                            </div>
+                            <small className="muted">
+                              {t(
+                                "Guessing before the explanation helps you remember it. Wrong answers are fine.",
+                                "Tipovanie pred vysvetlením pomáha zapamätať si ho. Chyby nevadia.",
+                              )}
+                            </small>
                           </div>
                         )}
                         {data.messages.map((message, index) => (
@@ -2453,6 +2687,61 @@ export default function App() {
                             )}
                           </article>
                         ))}
+                        {!busy &&
+                          data.messages.length > 0 &&
+                          !data.messages.some(
+                            (m) =>
+                              m.role === "assistant" && m.status === "complete",
+                          ) &&
+                          (data.messages.some(
+                            // Explanations are saved without a preceding
+                            // student message; replies follow a question.
+                            (m, i) =>
+                              m.role === "assistant" &&
+                              data.messages[i - 1]?.role !== "user",
+                          ) ? (
+                            <div className="retry-explanation" role="status">
+                              <span>
+                                {t(
+                                  "The explanation was interrupted.",
+                                  "Vysvetlenie bolo prerušené.",
+                                )}
+                              </span>
+                              <button
+                                className="secondary"
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
+                              >
+                                <RotateCcw size={14} aria-hidden="true" />
+                                {t(
+                                  "Retry explanation",
+                                  "Skúsiť vysvetlenie znova",
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="retry-explanation" role="status">
+                              <span>
+                                {t(
+                                  "This lesson has not been explained yet.",
+                                  "Táto lekcia ešte nebola vysvetlená.",
+                                )}
+                              </span>
+                              <button
+                                className="secondary"
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
+                              >
+                                <Sparkles size={14} aria-hidden="true" />
+                                {t(
+                                  "Explain this lesson",
+                                  "Vysvetli túto lekciu",
+                                )}
+                              </button>
+                            </div>
+                          ))}
                         {studyResponding && (
                           <article className="message assistant">
                             <div className="message-author">
@@ -2491,12 +2780,12 @@ export default function App() {
                             {t("Explain code", "Vysvetliť kód")}
                           </button>
                           {quick.map(
-                            ({ icon: Icon, en, sk: slovak, prompt, mode }) => (
+                            ({ icon: Icon, en, sk: slovak, prompt }) => (
                               <button
                                 disabled={busy}
                                 key={en}
                                 title={prompt}
-                                onClick={() => chat(prompt, mode)}
+                                onClick={() => chat(prompt)}
                               >
                                 <Icon size={13} />
                                 {t(en, slovak)}
@@ -2539,6 +2828,23 @@ export default function App() {
                               ? t("Mark incomplete", "Označiť ako nedokončenú")
                               : t("Needs review", "Zopakovať neskôr")}
                           </button>
+                          {(data.messages.length > 0 || busy) && (
+                            <button
+                              className="check-button"
+                              disabled={busy}
+                              title={t(
+                                "A short quiz on this lesson. It never changes your progress.",
+                                "Krátky kvíz z tejto lekcie. Nikdy nemení tvoj postup.",
+                              )}
+                              onClick={() => void openQuiz()}
+                            >
+                              <ListChecks size={15} aria-hidden="true" />
+                              {t(
+                                "Check my understanding",
+                                "Over si porozumenie",
+                              )}
+                            </button>
+                          )}
                           <button
                             className="next-button"
                             disabled={busy}
@@ -2551,15 +2857,17 @@ export default function App() {
                             <ArrowRight size={16} />
                           </button>
                         </div>
-                        {undo && (
+                        {undo && undo.courseId === data.course?.id && (
                           <div className="undo">
                             {t("Lesson completed.", "Lekcia dokončená.")}{" "}
                             <button
                               disabled={busy}
                               onClick={() =>
                                 void run(async () => {
-                                  setData(await call<Snapshot>("undo", undo));
-                                  setUndo("");
+                                  setData(
+                                    await call<Snapshot>("undo", undo.id),
+                                  );
+                                  setUndo(null);
                                 })
                               }
                             >
@@ -2606,15 +2914,6 @@ export default function App() {
                               disabled={busy}
                               sk={sk}
                             />
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() => void openQuiz()}
-                            >
-                              <ListChecks size={14} />
-                              {t("Quiz", "Kvíz")}
-                            </button>
                             <span className="composer-model">
                               <Sparkles size={12} />
                               {connection.models.find(
@@ -2679,7 +2978,7 @@ export default function App() {
                         <BookOpen size={32} />
                       )}
                     </div>
-                    <h1>
+                    <h1 tabIndex={-1}>
                       {data.course.completed === data.course.total
                         ? t(
                             "Course complete. Nicely done.",
@@ -2714,13 +3013,13 @@ export default function App() {
                         </li>
                       ))}
                     </ul>
-                    {undo && (
+                    {undo && undo.courseId === data.course?.id && (
                       <button
                         className="secondary"
                         onClick={() =>
                           void run(async () => {
-                            setData(await call<Snapshot>("undo", undo));
-                            setUndo("");
+                            setData(await call<Snapshot>("undo", undo.id));
+                            setUndo(null);
                           })
                         }
                       >
@@ -2764,7 +3063,7 @@ export default function App() {
                                   }),
                                 );
                                 setPathUndo(null);
-                                setUndo("");
+                                setUndo(null);
                               });
                             }}
                           >
@@ -2938,7 +3237,7 @@ export default function App() {
                                       : "completed",
                                 }),
                               );
-                              setUndo("");
+                              setUndo(null);
                               setPathUndo(null);
                             })
                           }

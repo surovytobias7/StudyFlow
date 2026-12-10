@@ -6,7 +6,12 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Store } from "./database.js";
-import { parsePlan, type Material, type Plan } from "./domain.js";
+import {
+  parsePlan,
+  settingsSchema,
+  type Material,
+  type Plan,
+} from "./domain.js";
 
 const material: Material = {
   id: randomUUID(),
@@ -428,4 +433,65 @@ test("version-one databases migrate without losing lessons or messages", () => {
     store.close();
     rmSync(directory, { recursive: true });
   }
+});
+test("course summaries and the review queue reflect needs-review lessons across courses", () => {
+  const directory = mkdtempSync(join(tmpdir(), "studyflow-review-"));
+  const store = new Store(join(directory, "review.sqlite"));
+  try {
+    const first = store.create(material, plan);
+    const second = store.create(
+      { ...material, id: randomUUID() },
+      {
+        ...plan,
+        title: "Second",
+      },
+    );
+    const firstId = first.course!.id;
+    const secondId = second.course!.id;
+    store.activate(first.lessons[1]!.id);
+    store.mark(first.lessons[2]!.id, "needs_review");
+    store.mark(second.lessons[0]!.id, "needs_review");
+    store.mark(second.lessons[1]!.id, "completed");
+    const snapshot = store.snapshot(firstId);
+    const summary = (id: string) =>
+      snapshot.courses.find((course) => course.id === id)!;
+    assert.equal(summary(firstId).review, 1);
+    assert.equal(summary(firstId).completed, 0);
+    assert.equal(summary(firstId).total, 3);
+    assert.equal(summary(firstId).activeLessonTitle, "Properties");
+    assert.equal(summary(firstId).activeLessonPosition, 1);
+    assert.equal(summary(secondId).review, 1);
+    assert.equal(summary(secondId).completed, 1);
+    assert.equal(summary(secondId).activeLessonTitle, null);
+    assert.deepEqual(
+      snapshot.reviewQueue?.map(({ courseId, title, position }) => ({
+        courseId,
+        title,
+        position,
+      })),
+      [
+        { courseId: secondId, title: "Classes and objects", position: 0 },
+        { courseId: firstId, title: "Inheritance", position: 2 },
+      ],
+    );
+    store.mark(first.lessons[2]!.id, "completed");
+    assert.equal(store.snapshot(firstId).reviewQueue?.length, 1);
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+test("settings accept the optional lesson start preference and older payloads", () => {
+  const base = {
+    language: "en",
+    tutorLanguage: "sk",
+    theme: "dark",
+    model: "",
+  };
+  assert.deepEqual(settingsSchema.parse(base), base);
+  assert.equal(
+    settingsSchema.parse({ ...base, lessonStart: "choose" }).lessonStart,
+    "choose",
+  );
+  assert.throws(() => settingsSchema.parse({ ...base, lessonStart: "later" }));
 });
