@@ -237,6 +237,7 @@ Built and verified in the Electron UI suite (simulated AI, isolated profile). Sc
 - **Lesson start: "Warm-up quiz first"** beside "Explain this lesson", with a one-line note on why guessing first helps (prequestion effect, §4). Auto-explaining stays the default. **Settings → Studying → When a lesson opens → Let me choose** makes every new lesson wait on this start screen. Lessons opened from the review list never trigger an AI explanation.
 - **"Needs review" status pill is amber**, matching the review colour everywhere.
 - **Composer:** tools grouped on the left and send on the right, instead of spread across the whole width.
+- **Known follow-up:** the app treats a lesson as explained once *any* tutor reply completes (`src/learning.ts`, unchanged from `master`). In *Let me choose* mode, a student who asks a question first and gets an answer won't get the full lesson explanation automatically; they can still ask for it in the chat. Persisting explanation attempts separately would fix this and needs a small data-model change. That belongs in its own PR.
 - Backend: `Course` summaries include `review`, `activeLessonTitle` and `activeLessonPosition`, and `Snapshot.reviewQueue` lists up to 50 *needs review* lessons. These are read-only queries with no schema change.
 
 ---

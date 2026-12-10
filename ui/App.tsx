@@ -1768,8 +1768,8 @@ export default function App() {
                     </h2>
                     <span className="muted">
                       {t(
-                        "Testing yourself beats rereading. Open a lesson and choose Check my understanding.",
-                        "Otestovať sa je účinnejšie než čítať znova. Otvor lekciu a vyber Over si porozumenie.",
+                        "Testing yourself beats rereading. Open a lesson and take a short quiz.",
+                        "Otestovať sa je účinnejšie než čítať znova. Otvor lekciu a daj si krátky kvíz.",
                       )}
                     </span>
                   </div>
@@ -2693,7 +2693,13 @@ export default function App() {
                             (m) =>
                               m.role === "assistant" && m.status === "complete",
                           ) &&
-                          (data.messages[0]?.role === "assistant" ? (
+                          (data.messages.some(
+                            // Explanations are saved without a preceding
+                            // student message; replies follow a question.
+                            (m, i) =>
+                              m.role === "assistant" &&
+                              data.messages[i - 1]?.role !== "user",
+                          ) ? (
                             <div className="retry-explanation" role="status">
                               <span>
                                 {t(
@@ -2822,7 +2828,7 @@ export default function App() {
                               ? t("Mark incomplete", "Označiť ako nedokončenú")
                               : t("Needs review", "Zopakovať neskôr")}
                           </button>
-                          {data.messages.length > 0 && (
+                          {(data.messages.length > 0 || busy) && (
                             <button
                               className="check-button"
                               disabled={busy}

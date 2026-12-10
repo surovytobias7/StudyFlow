@@ -667,6 +667,14 @@ app
       "unanswered question offers an explanation, not a retry",
     );
     assert.equal(instructions.length, beforeOverviewAI + 4);
+    // An explanation attempt after that failed question is recognised as one.
+    failAfterDelta = true;
+    await click(".retry-explanation button");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Skúsiť vysvetlenie znova' && !document.querySelector('.messages .spin')",
+      "explanation attempt after a question offers a retry",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 5);
     store.setting("lessonStart", "explain");
     // Return to OOP through its review item; Undo belongs to OOP again.
     await textButton("Prehľad");
@@ -676,7 +684,7 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
       "review item opens its lesson",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 4);
+    assert.equal(instructions.length, beforeOverviewAI + 5);
     store.mark(two, twoStatus);
     await click(".lesson-open", 0);
     await waitFor(
