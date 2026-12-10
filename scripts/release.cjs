@@ -12,7 +12,8 @@ const run = (command, args, options = {}) =>
   execFileSync(command, args, {
     cwd: root,
     encoding: "utf8",
-    shell: process.platform === "win32",
+    // npm is a .cmd script on Windows; git and gh run without a shell so arguments stay intact.
+    shell: command === "npm" && process.platform === "win32",
     ...options,
   });
 const fail = (message) => {
