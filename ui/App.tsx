@@ -2724,8 +2724,10 @@ export default function App() {
                             <div className="retry-explanation" role="status">
                               <span>
                                 {t(
-                                  "This lesson has not been explained yet.",
-                                  "Táto lekcia ešte nebola vysvetlená.",
+                                  // Neutral: a failed explanation that saved no
+                                  // text cannot be told apart from no attempt.
+                                  "This lesson doesn't have a complete explanation yet.",
+                                  "Táto lekcia ešte nemá úplné vysvetlenie.",
                                 )}
                               </span>
                               <button

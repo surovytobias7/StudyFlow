@@ -16,7 +16,7 @@ const root = join(__dirname, "..");
 const temp = mkdtempSync(join(tmpdir(), "studyflow-native-"));
 app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
-let nextResponse, pauseStream, failAfterDelta;
+let nextResponse, pauseStream, failAfterDelta, failBeforeDelta;
 let quizData;
 let topicTest = false;
 let codeFileSelection = null,
@@ -185,6 +185,10 @@ app
         const response =
           nextResponse ??
           `${prompt.includes("Respond in Slovak") ? "Slovenská odpoveď" : "English answer"}\n\n**Clear explanation**\n\n\`\`\`typescript\nconst answer = 42;\n\`\`\`\n\n\\(x^2 + 1\\)`;
+        if (failBeforeDelta) {
+          failBeforeDelta = false;
+          throw new Error("Simulated failure before streaming.");
+        }
         for (const part of [response.slice(0, 20), response.slice(20)]) {
           delta(part);
           if (failAfterDelta) {
@@ -576,11 +580,9 @@ app
       },
       {
         title: "Linear algebra",
-        lessons: ["Vectors", "Matrices", "Determinants"].map((title) => ({
-          title,
-          objective: title,
-          references: ["Page 1"],
-        })),
+        lessons: ["Vectors", "Matrices", "Determinants", "Eigenvalues"].map(
+          (title) => ({ title, objective: title, references: ["Page 1"] }),
+        ),
       },
     );
     store.mark(other.lessons[1].id, "needs_review");
@@ -675,6 +677,39 @@ app
       "explanation attempt after a question offers a retry",
     );
     assert.equal(instructions.length, beforeOverviewAI + 5);
+    // Ambiguous history: a question that failed before any text, then an
+    // explanation that broke off. The recovery copy stays neutral.
+    await click(".lesson-open", 3);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Eigenvalues' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+    );
+    failBeforeDelta = true;
+    await fill(".composer textarea", "What is an eigenvalue?");
+    await click(".composer button[type=submit]");
+    await waitFor(
+      "!!document.querySelector('.retry-explanation') && document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
+      "question that failed before streaming keeps only the question",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 6);
+    failAfterDelta = true;
+    await click(".retry-explanation button");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length === 2 && !!document.querySelector('.retry-explanation') && !document.querySelector('.messages .spin')",
+      "interrupted explanation after a silent question failure",
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.retry-explanation span').textContent.trim()",
+      ),
+      "Táto lekcia ešte nemá úplné vysvetlenie.",
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.retry-explanation button').textContent.trim()",
+      ),
+      "Vysvetli túto lekciu",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 7);
     store.setting("lessonStart", "explain");
     // Return to OOP through its review item; Undo belongs to OOP again.
     await textButton("Prehľad");
@@ -684,7 +719,7 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
       "review item opens its lesson",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 5);
+    assert.equal(instructions.length, beforeOverviewAI + 7);
     store.mark(two, twoStatus);
     await click(".lesson-open", 0);
     await waitFor(
