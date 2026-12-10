@@ -744,14 +744,19 @@ export default function App() {
     },
   ];
   useEffect(() => {
-    if (!focusLesson || view !== "learn") return;
-    const target = document.querySelector<HTMLElement>(
-      ".lesson-heading h1, .completion h1, .plan-page h1",
-    );
+    if (!focusLesson || view !== "learn" || !data.course) return;
+    // Wait for the destination's own heading; stale plan state can render
+    // a different page for one commit after switching courses.
+    const destination = !data.course.started
+      ? ".plan-page h1"
+      : data.course.activeLessonId
+        ? ".lesson-heading h1"
+        : ".completion h1";
+    const target = document.querySelector<HTMLElement>(destination);
     if (!target) return;
     target.focus({ preventScroll: true });
     setFocusLesson(false);
-  }, [focusLesson, view, data]);
+  }, [focusLesson, view, data, plan]);
   const totals = data.courses.reduce(
     (sum, course) => ({
       completed: sum.completed + course.completed,
@@ -2673,6 +2678,33 @@ export default function App() {
                             )}
                           </article>
                         ))}
+                        {!busy &&
+                          data.messages.length > 0 &&
+                          !data.messages.some(
+                            (m) =>
+                              m.role === "assistant" && m.status === "complete",
+                          ) && (
+                            <div className="retry-explanation" role="status">
+                              <span>
+                                {t(
+                                  "This lesson has no complete explanation yet.",
+                                  "Táto lekcia ešte nemá úplné vysvetlenie.",
+                                )}
+                              </span>
+                              <button
+                                className="secondary"
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
+                              >
+                                <RotateCcw size={14} aria-hidden="true" />
+                                {t(
+                                  "Retry explanation",
+                                  "Skúsiť vysvetlenie znova",
+                                )}
+                              </button>
+                            </div>
+                          )}
                         {studyResponding && (
                           <article className="message assistant">
                             <div className="message-author">

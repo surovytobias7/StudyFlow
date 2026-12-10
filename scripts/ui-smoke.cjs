@@ -602,8 +602,10 @@ app
       join(root, "artifacts", "overview.png"),
       (await window.webContents.capturePage()).toPNG(),
     );
-    // An unexplained review lesson in another course opens without AI,
-    // receives focus and does not show the other course's completion Undo.
+    // An unexplained review lesson in another course opens without a tutor
+    // explanation request, receives focus and does not show the other
+    // course's completion Undo. (Background prepared practice is outside this
+    // mock IPC and behaves as for any lesson navigation.)
     await evaluate(`(${reviewItem("Matrices")}).click()`);
     await waitFor(
       "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.lesson-start') && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
@@ -628,6 +630,21 @@ app
       "document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
     );
     assert.equal(instructions.length, beforeOverviewAI + 1);
+    // An interrupted explanation in choose mode keeps an explicit retry.
+    const matrices = other.lessons[1].id;
+    store.addMessage(matrices, "assistant", "Partial explanation", "interrupted");
+    await click(".lesson-open", 1);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.retry-explanation') && !document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+      "interrupted explanation offers a retry",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 1);
+    await click(".retry-explanation button");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length === 2 && !document.querySelector('.retry-explanation') && !document.querySelector('.messages .spin')",
+      "retry produces a complete explanation",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 2);
     store.setting("lessonStart", "explain");
     // Return to OOP through its review item; Undo belongs to OOP again.
     await textButton("Prehľad");
@@ -637,7 +654,7 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
       "review item opens its lesson",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 1);
+    assert.equal(instructions.length, beforeOverviewAI + 2);
     store.mark(two, twoStatus);
     await click(".lesson-open", 0);
     await waitFor(

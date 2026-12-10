@@ -1140,6 +1140,20 @@ label {
   color: var(--review);
   background: color-mix(in srgb, var(--review) 14%, transparent);
 }
+.retry-explanation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
 .lesson-start-actions {
   display: flex;
   flex-wrap: wrap;
