@@ -161,6 +161,7 @@ async function start() {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_OPTIONS;
+  env.STUDYFLOW_DISABLE_UPDATES = "1";
   child = spawn(
     executable,
     [

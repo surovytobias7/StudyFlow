@@ -1,6 +1,6 @@
 {
   "name": "studyflow",
-  "version": "0.1.11",
+  "version": "0.2.0",
   "private": true,
   "description": "StudyFlow — local-first, one-lesson-at-a-time tutor",
   "type": "module",
@@ -16,7 +16,8 @@
     "test:ui": "npm run build && node scripts/test-ui.cjs",
     "test:release": "node scripts/test-release.cjs",
     "dev:ui": "vite --host 127.0.0.1",
-    "package:win": "npm run build && electron-builder --win nsis"
+    "package:win": "npm run build && electron-builder --win nsis --publish never",
+    "release": "node scripts/release.cjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
@@ -43,11 +44,20 @@
       "poc/preload.cjs",
       "package.json"
     ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "surovytobias7",
+        "repo": "StudyFlow",
+        "releaseType": "release"
+      }
+    ],
     "win": {
       "target": "nsis",
       "signAndEditExecutable": false
     },
     "nsis": {
+      "artifactName": "StudyFlow-Setup.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
@@ -59,6 +69,7 @@
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
+    "electron-updater": "^6.8.11",
     "fast-xml-parser": "^5.11.2",
     "fflate": "^0.8.3",
     "jose": "^6.1.0",

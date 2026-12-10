@@ -23,6 +23,7 @@ import { documentAcceptance } from "./document-acceptance.js";
 import { quizTargetSchema, practiceSchema } from "./quiz.js";
 import { quizAcceptance } from "./quiz-acceptance.js";
 import { topicSchema } from "./topic-research.js";
+import { startAutoUpdates } from "./updates.js";
 
 app.setName("StudyFlow");
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -660,6 +661,10 @@ else {
       });
       app.on("quit", () => store.close());
       app.on("window-all-closed", () => app.quit());
+      startAutoUpdates(
+        () => window,
+        () => store.settings().language ?? "en",
+      );
     })
     .catch((error: unknown) => {
       dialog.showErrorBox(

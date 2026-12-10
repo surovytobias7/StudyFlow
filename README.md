@@ -4,7 +4,7 @@ A local-first Windows tutor with a T3 Code-inspired workspace. Import study mate
 
 ## Launch
 
-1. Double-click `release/StudyFlow Setup 0.1.9.exe` and complete the Windows installer.
+1. Download [StudyFlow-Setup.exe](https://github.com/surovytobias7/StudyFlow/releases/latest/download/StudyFlow-Setup.exe) (always the newest release) and complete the Windows installer.
 2. Launch **StudyFlow** from its desktop icon or the Start menu. The default installed executable is `%LOCALAPPDATA%/Programs/StudyFlow/StudyFlow.exe`.
 3. Your saved ChatGPT session is restored. If you have not connected an account yet, open **Settings → Continue with ChatGPT** and authorize eligible plan usage in your system browser.
 
@@ -56,7 +56,13 @@ Settings contains separate **Interface language** and **Default AI response lang
 
 Each lesson in the Learning Path sidebar has a **Mark as completed / Mark as incomplete** action, including unopened lessons. To complete the entire path at once, use **⋯ → Mark Learning Path as Completed** and confirm. **Undo** restores the exact previous lesson states. **⋯ → Reopen Learning Path** restores the previous states and opens the first unfinished lesson; for a path completed through the ordinary workflow, it reopens the first lesson and keeps the others completed. These actions never call AI or remove saved conversations/materials.
 
-Automatic updates are not implemented. To update, close StudyFlow and run the new installer over the existing installation. Keep the same installation directory; existing Desktop/Start-menu shortcuts and `%APPDATA%/StudyFlow/` data are reused.
+StudyFlow updates itself from [GitHub Releases](https://github.com/surovytobias7/StudyFlow/releases). The installed app checks at startup and every four hours, downloads a newer version in the background and asks whether to restart now; otherwise the update is installed when StudyFlow is closed. Shortcuts and `%APPDATA%/StudyFlow/` data are kept. Versions before 0.2.0 have no updater, so install 0.2.0 or newer once manually over them. Development runs (`npm start`) and `STUDYFLOW_DISABLE_UPDATES=1` never check for updates.
+
+## Publishing a release
+
+1. Raise `version` in `package.json` (each release needs a higher version), commit and push it.
+2. Run `npm run release`. It requires a clean, pushed commit and the authenticated `gh` CLI, builds the installer and publishes `StudyFlow-Setup.exe`, its `.blockmap` and `latest.yml` as GitHub release `v<version>`.
+3. Installed copies pick the release up automatically. The website download link stays the same: `https://github.com/surovytobias7/StudyFlow/releases/latest/download/StudyFlow-Setup.exe`.
 
 PDF text, PPTX, PNG/JPEG/WebP, TXT, Markdown and C# (.cs) are supported. Click a source in the learning sidebar to read extracted material and included images offline. Public HTTPS webpages are extracted locally; YouTube attempts public captions and falls back to pasted transcripts.
 
@@ -106,7 +112,7 @@ The following are postponed beyond the first release and do not require extra se
 - One saved ChatGPT registration is supported. Live refresh/revocation and account switching need additional validation/work.
 - Exercise feedback is AI-generated and saved separately; there is no deterministic mathematics checker or code execution.
 - Public caption availability varies; StudyFlow never claims to have watched a video.
-- In-place installation, original shortcut startup, preexisting profile preservation and all 17 live installed checks are verified. Uninstall testing and additional edge cases remain deferred. There is no automatic updater; future versions require running their installer over the same installation.
+- In-place installation, original shortcut startup, preexisting profile preservation and all 17 live installed checks are verified. Uninstall testing and additional edge cases remain deferred. Automatic updates rely on the unsigned NSIS installer; code signing is not configured, so SmartScreen may warn on first download.
 
 The sole development roadmap is [ROADMAP.md](ROADMAP.md).
 
