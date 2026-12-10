@@ -774,7 +774,7 @@ async function main() {
   );
   assert.equal((await command("snapshot")).course.activeLessonId, first);
   pass("Follow-up example stays within the current lesson");
-  await textButton("Try an exercise");
+  await textButton("Check my understanding");
   await waitFor(
     "document.querySelectorAll('.quiz-option').length===4&&!document.querySelector('.quiz-loading')",
     240000,

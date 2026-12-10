@@ -234,7 +234,7 @@ Built and verified in the Electron UI suite (simulated AI, isolated profile). Sc
 - **Stat tiles:** completed / marked for review / ahead, as icon cards in place of the bare numbers. Course cards show an amber **"N to review"** badge.
 - **Empty state:** a three-step "how it works" (import → review the plan → learn and check), so a first-time user knows what will happen.
 - **Lesson screen: one clear "Check my understanding" action** beside "I understand, next lesson". It replaces three overlapping entry points (*Try an exercise*, *Test me*, the composer *Quiz* button), which all opened the same quiz. The quick chips now hold only the "understand" tools (explain code, simpler, example, deeper), shown as lighter pills.
-- **Lesson start: "Warm-up quiz first"** beside "Explain this lesson", with a one-line note on why guessing first helps (prequestion effect, §4).
+- **Lesson start: "Warm-up quiz first"** beside "Explain this lesson", with a one-line note on why guessing first helps (prequestion effect, §4). Auto-explaining stays the default. **Settings → Studying → When a lesson opens → Let me choose** makes every new lesson wait on this start screen. Lessons opened from the review list never trigger an AI explanation.
 - **"Needs review" status pill is amber**, matching the review colour everywhere.
 - **Composer:** tools grouped on the left and send on the right, instead of spread across the whole width.
 - Backend: `Course` summaries include `review`, `activeLessonTitle` and `activeLessonPosition`, and `Snapshot.reviewQueue` lists up to 50 *needs review* lessons. These are read-only queries with no schema change.

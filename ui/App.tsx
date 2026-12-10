@@ -301,7 +301,10 @@ export default function App() {
   const [title, setTitle] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [search, setSearch] = useState("");
-  const [undo, setUndo] = useState("");
+  const [undo, setUndo] = useState<{ id: string; courseId: string } | null>(
+    null,
+  );
+  const [focusLesson, setFocusLesson] = useState(false);
   const [pathConfirmation, setPathConfirmation] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [pathUndo, setPathUndo] = useState<{
@@ -456,10 +459,11 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function explain(snapshot: Snapshot) {
+  async function explain(snapshot: Snapshot, force = false) {
     const id = snapshot.course?.activeLessonId;
     if (
       !id ||
+      (!force && snapshot.settings.lessonStart === "choose") ||
       snapshot.messages.some(
         (m) => m.role === "assistant" && m.status === "complete",
       )
@@ -577,22 +581,24 @@ export default function App() {
       }
     });
   }
-  function navigate(id: string) {
+  function navigate(id: string, { explainNow = true, focus = false } = {}) {
     if (matchMedia("(max-width: 850px)").matches) setPathVisible(false);
     void run(async () => {
       await call("activeMode", "study");
       const snapshot = await call<Snapshot>("activate", id);
       setData(snapshot);
       setView("learn");
-      await explain(snapshot);
+      if (focus) setFocusLesson(true);
+      if (explainNow) await explain(snapshot);
     });
   }
-  function openCourse(id: string) {
+  function openCourse(id: string, focus = false) {
     void run(async () => {
       await call("activeMode", "study");
       const snapshot = await call<Snapshot>("snapshot", id);
       setData(snapshot);
       setView("learn");
+      if (focus) setFocusLesson(true);
     });
   }
   function chat(
@@ -653,7 +659,7 @@ export default function App() {
         operationId,
       });
       setData(snapshot);
-      setUndo(operationId);
+      setUndo({ id: operationId, courseId: snapshot.course?.id ?? "" });
       await explain(snapshot);
     });
   }
@@ -701,6 +707,7 @@ export default function App() {
         tutorLanguage: data.settings.tutorLanguage,
         theme: data.settings.theme,
         model: data.settings.model,
+        lessonStart: data.settings.lessonStart ?? "explain",
         ...patch,
       };
       setData(await call<Snapshot>("settings", settings));
@@ -736,6 +743,15 @@ export default function App() {
       ),
     },
   ];
+  useEffect(() => {
+    if (!focusLesson || view !== "learn") return;
+    const target = document.querySelector<HTMLElement>(
+      ".lesson-heading h1, .completion h1, .plan-page h1",
+    );
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    setFocusLesson(false);
+  }, [focusLesson, view, data]);
   const totals = data.courses.reduce(
     (sum, course) => ({
       completed: sum.completed + course.completed,
@@ -804,7 +820,7 @@ export default function App() {
               setData(
                 await call<Snapshot>("completePath", { courseId, operationId }),
               );
-              setUndo("");
+              setUndo(null);
               setPathUndo({ courseId, operationId });
               setPathConfirmation(false);
             })
@@ -1659,10 +1675,15 @@ export default function App() {
                     <p className="continue-lesson">
                       {continueCourse.activeLessonTitle
                         ? `${t("Lesson", "Lekcia")} ${(continueCourse.activeLessonPosition ?? 0) + 1} · ${continueCourse.activeLessonTitle}`
-                        : t(
-                            "Review the learning path, then start lesson 1.",
-                            "Prezri si študijný plán a začni 1. lekciou.",
-                          )}
+                        : continueCourse.started
+                          ? t(
+                              "Choose the next lesson from your learning path.",
+                              "Vyber si ďalšiu lekciu zo študijného plánu.",
+                            )
+                          : t(
+                              "Review the learning path, then start lesson 1.",
+                              "Prezri si študijný plán a začni 1. lekciou.",
+                            )}
                     </p>
                     <div
                       className="progress-track"
@@ -1686,11 +1707,13 @@ export default function App() {
                   <button
                     className="primary continue-button"
                     disabled={busy}
-                    onClick={() => openCourse(continueCourse.id)}
+                    onClick={() => openCourse(continueCourse.id, true)}
                   >
-                    {continueCourse.started
-                      ? t("Continue", "Pokračovať")
-                      : t("Open path", "Otvoriť plán")}
+                    {!continueCourse.started
+                      ? t("Open path", "Otvoriť plán")
+                      : continueCourse.activeLessonTitle
+                        ? t("Continue", "Pokračovať")
+                        : t("Choose a lesson", "Vybrať lekciu")}
                     <ArrowRight size={16} />
                   </button>
                 </section>
@@ -1742,7 +1765,12 @@ export default function App() {
                         <button
                           className="review-item"
                           disabled={busy}
-                          onClick={() => navigate(item.lessonId)}
+                          onClick={() =>
+                            navigate(item.lessonId, {
+                              explainNow: false,
+                              focus: true,
+                            })
+                          }
                         >
                           <span className="review-item-icon">
                             <RotateCcw size={14} aria-hidden="true" />
@@ -1759,11 +1787,11 @@ export default function App() {
                       </li>
                     ))}
                   </ul>
-                  {reviewQueue.length > 6 && (
+                  {totals.review > 6 && (
                     <p className="hint">
                       {t(
-                        `${reviewQueue.length - 6} more in your courses.`,
-                        `Ďalšie v kurzoch: ${reviewQueue.length - 6}.`,
+                        `${totals.review - 6} more in your courses.`,
+                        `Ďalšie v kurzoch: ${totals.review - 6}.`,
                       )}
                     </p>
                   )}
@@ -2273,6 +2301,39 @@ export default function App() {
                 </label>
               </section>
               <section className="settings-section">
+                <h2>{t("Studying", "Štúdium")}</h2>
+                <label>
+                  {t("When a lesson opens", "Keď sa otvorí lekcia")}
+                  <select
+                    className="lesson-start-setting"
+                    disabled={busy}
+                    value={data.settings.lessonStart ?? "explain"}
+                    onChange={(e) =>
+                      saveSettings({ lessonStart: e.target.value })
+                    }
+                  >
+                    <option value="explain">
+                      {t(
+                        "Explain it automatically",
+                        "Automaticky ju vysvetliť",
+                      )}
+                    </option>
+                    <option value="choose">
+                      {t(
+                        "Let me choose: explanation or warm-up quiz",
+                        "Nechaj ma vybrať: vysvetlenie alebo rozcvičkový kvíz",
+                      )}
+                    </option>
+                  </select>
+                </label>
+                <p className="hint">
+                  {t(
+                    "Answering a few questions before the explanation, even wrongly, helps you remember the lesson.",
+                    "Odpovedať na pár otázok pred vysvetlením, aj nesprávne, pomáha zapamätať si lekciu.",
+                  )}
+                </p>
+              </section>
+              <section className="settings-section">
                 <h2>
                   {t("Your data stays with you", "Tvoje dáta zostávajú u teba")}
                 </h2>
@@ -2296,7 +2357,7 @@ export default function App() {
                     <span className="section-icon">
                       <List size={24} />
                     </span>
-                    <h1>
+                    <h1 tabIndex={-1}>
                       {t(
                         "Your learning path is ready.",
                         "Tvoj študijný plán je pripravený.",
@@ -2477,7 +2538,7 @@ export default function App() {
                         </div>
                         {languageControl}
                       </div>
-                      <h1>{lesson.title}</h1>
+                      <h1 tabIndex={-1}>{lesson.title}</h1>
 
                       <div className="lesson-subtitle">
                         <span>
@@ -2523,7 +2584,9 @@ export default function App() {
                             <div className="lesson-start-actions">
                               <button
                                 className="primary"
-                                onClick={() => void run(() => explain(data))}
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
                               >
                                 {t(
                                   "Explain this lesson",
@@ -2720,15 +2783,17 @@ export default function App() {
                             <ArrowRight size={16} />
                           </button>
                         </div>
-                        {undo && (
+                        {undo && undo.courseId === data.course?.id && (
                           <div className="undo">
                             {t("Lesson completed.", "Lekcia dokončená.")}{" "}
                             <button
                               disabled={busy}
                               onClick={() =>
                                 void run(async () => {
-                                  setData(await call<Snapshot>("undo", undo));
-                                  setUndo("");
+                                  setData(
+                                    await call<Snapshot>("undo", undo.id),
+                                  );
+                                  setUndo(null);
                                 })
                               }
                             >
@@ -2839,7 +2904,7 @@ export default function App() {
                         <BookOpen size={32} />
                       )}
                     </div>
-                    <h1>
+                    <h1 tabIndex={-1}>
                       {data.course.completed === data.course.total
                         ? t(
                             "Course complete. Nicely done.",
@@ -2874,13 +2939,13 @@ export default function App() {
                         </li>
                       ))}
                     </ul>
-                    {undo && (
+                    {undo && undo.courseId === data.course?.id && (
                       <button
                         className="secondary"
                         onClick={() =>
                           void run(async () => {
-                            setData(await call<Snapshot>("undo", undo));
-                            setUndo("");
+                            setData(await call<Snapshot>("undo", undo.id));
+                            setUndo(null);
                           })
                         }
                       >
@@ -2924,7 +2989,7 @@ export default function App() {
                                   }),
                                 );
                                 setPathUndo(null);
-                                setUndo("");
+                                setUndo(null);
                               });
                             }}
                           >
@@ -3098,7 +3163,7 @@ export default function App() {
                                       : "completed",
                                 }),
                               );
-                              setUndo("");
+                              setUndo(null);
                               setPathUndo(null);
                             })
                           }

@@ -174,7 +174,7 @@ export class Store {
   private reviewQueue(): ReviewLesson[] {
     return this.db
       .prepare(
-        `SELECT l.courseId,c.title courseTitle,l.id lessonId,l.title,l.position FROM Lessons l JOIN LessonProgress p ON p.lessonId=l.id JOIN Courses c ON c.id=l.courseId WHERE p.status='needs_review' ORDER BY c.createdAt DESC,l.position LIMIT 50`,
+        `SELECT l.courseId,c.title courseTitle,l.id lessonId,l.title,l.position FROM Lessons l JOIN LessonProgress p ON p.lessonId=l.id JOIN Courses c ON c.id=l.courseId WHERE p.status='needs_review' ORDER BY c.createdAt DESC,c.rowid DESC,l.position LIMIT 50`,
       )
       .all() as unknown as ReviewLesson[];
   }

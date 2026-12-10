@@ -95,6 +95,7 @@ export const settingsSchema = z.object({
   tutorLanguage: z.enum(["en", "sk"]),
   theme: z.enum(["dark", "light"]),
   model: z.string().max(200),
+  lessonStart: z.enum(["explain", "choose"]).optional(),
 });
 export const languageOverride = z.enum(["en", "sk"]).nullable();
 export const attachmentSchema = z

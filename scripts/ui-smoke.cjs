@@ -556,19 +556,42 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Classes' && !document.querySelector('.messages .spin')",
     );
     assert.equal(store.lesson(one).status, "completed");
-    // Overview: continue card, review queue and course review badge.
+    // Overview: continue card, review queue and course review badges.
+    const oopId = store.snapshot().course.id;
     const two = store.snapshot().lessons[1].id;
     const twoStatus = store.lesson(two).status;
     store.mark(two, "needs_review");
+    const other = store.create(
+      {
+        id: randomUUID(),
+        name: "Linear algebra notes",
+        kind: "txt",
+        text: "[Page 1] Vectors. [Page 2] Matrices.",
+        images: [],
+        warning: "",
+      },
+      {
+        title: "Linear algebra",
+        lessons: ["Vectors", "Matrices"].map((title) => ({
+          title,
+          objective: title,
+          references: ["Page 1"],
+        })),
+      },
+    );
+    store.mark(other.lessons[1].id, "needs_review");
+    store.setting("activeCourse", oopId);
     const beforeOverviewAI = instructions.length;
+    const reviewItem = (title) =>
+      `[...document.querySelectorAll('.review-item')].find((b) => b.querySelector('strong')?.textContent === ${JSON.stringify(title)})`;
     await textButton("Prehľad");
     await waitFor(
-      "document.querySelector('.continue-card h2')?.textContent === 'OOP' && document.querySelector('.review-item strong')?.textContent === 'Properties' && !!document.querySelector('.course-card .review-badge')",
+      `document.querySelector('.continue-card h2')?.textContent === 'OOP' && !!(${reviewItem("Properties")}) && !!(${reviewItem("Matrices")}) && document.querySelectorAll('.course-card .review-badge').length === 2`,
       "overview continue card and review queue",
     );
     assert.equal(
       await evaluate("document.querySelectorAll('.stats strong')[1].textContent"),
-      "1",
+      "2",
     );
     window.webContents.invalidate();
     await evaluate(
@@ -579,12 +602,42 @@ app
       join(root, "artifacts", "overview.png"),
       (await window.webContents.capturePage()).toPNG(),
     );
-    await click(".review-item");
+    // An unexplained review lesson in another course opens without AI,
+    // receives focus and does not show the other course's completion Undo.
+    await evaluate(`(${reviewItem("Matrices")}).click()`);
     await waitFor(
-      "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
-      "review item opens its lesson",
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.lesson-start') && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
+      "unexplained review lesson opens without an explanation",
+    );
+    await waitFor(
+      "document.activeElement === document.querySelector('.lesson-heading h1')",
+      "focus moves to the opened lesson heading",
+    );
+    assert.equal(await evaluate("!!document.querySelector('.undo')"), false);
+    assert.equal(instructions.length, beforeOverviewAI);
+    // "Let me choose" lesson start: navigation does not request an explanation.
+    store.setting("lessonStart", "choose");
+    await click(".lesson-open", 0);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Vectors' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+      "choose mode shows the lesson start screen",
     );
     assert.equal(instructions.length, beforeOverviewAI);
+    await textButton("Vysvetli túto lekciu");
+    await waitFor(
+      "document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 1);
+    store.setting("lessonStart", "explain");
+    // Return to OOP through its review item; Undo belongs to OOP again.
+    await textButton("Prehľad");
+    await waitFor(`!!(${reviewItem("Properties")})`);
+    await evaluate(`(${reviewItem("Properties")}).click()`);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
+      "review item opens its lesson",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 1);
     store.mark(two, twoStatus);
     await click(".lesson-open", 0);
     await waitFor(
@@ -851,7 +904,7 @@ app
       JSON.parse(store.settings()[`scope:${store.snapshot().course.id}`]),
       { instructions: "Only polymorphism", from: 2, to: 2 },
     );
-    assert.equal(store.courses().length, 2);
+    assert.equal(store.courses().length, 3); // OOP, Linear algebra (overview fixture), Focused OOP
     await textButton("Start learning");
     await waitFor(
       "document.querySelectorAll('.messages .message').length===1 && !document.querySelector('.messages .spin')",
@@ -1034,7 +1087,7 @@ app
     await waitFor(
       "document.querySelectorAll('.quiz-option').length===4 && !document.querySelector('.quiz-loading')",
     );
-    assert.equal(store.courses().length, 2);
+    assert.equal(store.courses().length, 3);
     await click('[aria-label="Close quiz"]');
     console.info(
       "PASS: interactive A-D quiz, hidden answers, wrong/correct feedback, keyboard focus/Enter next, persisted resume, score/mistake review, written code feedback, natural-language Normal Chat quiz and unchanged lesson progress",

@@ -1127,6 +1127,15 @@ label {
   color: var(--green);
   background: var(--raised);
 }
+.lesson-heading h1:focus,
+.plan-page h1:focus,
+.completion h1:focus {
+  outline: none;
+}
+.lesson-heading h1:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
 .status-pill.review {
   color: var(--review);
   background: color-mix(in srgb, var(--review) 14%, transparent);
@@ -2236,9 +2245,6 @@ label {
   .quick-actions {
     gap: 4px;
   }
-  .review-button {
-    display: none;
-  }
   .prose {
     padding-left: 0;
   }
@@ -2348,7 +2354,6 @@ label {
     gap: 6px;
     font-size: 11px;
   }
-  .review-button,
   .breadcrumb > svg,
   .breadcrumb > .muted {
     display: none;
