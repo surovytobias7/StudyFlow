@@ -47,7 +47,7 @@ Today StudyFlow covers only the first step well. The steps after it are where th
 | **Progress is self-reported** | Lesson completion = "I understand, next lesson" click; README: "Quiz completion never changes lesson completion" | "Completed" means the student *felt* fluent. Fluency after a fresh explanation is a known illusion of competence |
 | **The tutor lectures by default** | Default prompt in `src/learning.ts`: *"Teach this lesson clearly… then wait for my questions."* | Passive reading is the low-utility mode; students have to start any active learning themselves |
 | **Concept inventory isn't used after planning** | `conceptIds` mapped at planning time; never linked to quiz results | No "what am I weak at?" view and no targeted practice |
-| **Quizzes stay inside one lesson** | Quiz scope = lesson or conversation | No cumulative or interleaved review, which is what exams test |
+| **No scheduled or mixed review across lessons** | Quizzes can already cover the whole course when asked (for example "quiz me on the entire presentation" uses course scope in `src/quiz.ts`/`src/quiz-service.ts`). A follow-up quiz already revisits recent mistakes. But nothing schedules review over time, selects weak concepts across lessons, or builds an exam-style session | Cumulative practice only happens when the student remembers to ask for it, and it isn't spaced or chosen from weak spots across the course, though exams test exactly that |
 | **No confidence or metacognition signal** | Quiz answers store choice only | Can't detect "confidently wrong", which is the most valuable error to fix |
 | **No exam/goal date** | No deadline field on `Courses` | Can't plan backwards from the exam; spacing can't adapt to the retention interval |
 | **Depends on one provider** | Official ChatGPT OAuth only (ROADMAP: "preview limitations") | If that route changes, the app stops working |
@@ -154,7 +154,9 @@ Version the prompt (`TUTOR_PROMPT_VERSION`) and add a small offline eval set of 
 
 ### P1-6 Cumulative and interleaved exams
 
+- Course-wide quizzes already exist on request. What's missing is turning them into a workflow:
 - **"Mock exam"** for a course or a range of lessons: mixed formats and lessons, a timer, and no feedback until the end, to imitate real exam conditions.
+- **Scheduled mixed review:** feed course-scope questions into the spaced review queue (P0-1), so cumulative practice comes back on its own instead of only when the student asks.
 - Interleave *similar, confusable* concepts preferentially. Use the concept inventory to find siblings.
 
 ### P1-7 Honest habit features

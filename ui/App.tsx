@@ -2724,8 +2724,10 @@ export default function App() {
                             <div className="retry-explanation" role="status">
                               <span>
                                 {t(
-                                  "This lesson has not been explained yet.",
-                                  "Táto lekcia ešte nebola vysvetlená.",
+                                  // Neutral: after a question with no reply, a saved
+                                  // partial may be its answer or a lesson explanation.
+                                  "This lesson doesn't have a complete explanation yet.",
+                                  "Táto lekcia ešte nemá úplné vysvetlenie.",
                                 )}
                               </span>
                               <button
