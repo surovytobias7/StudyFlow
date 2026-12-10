@@ -480,6 +480,15 @@ export default function App() {
           mode: "chat",
         }),
       );
+    } catch (error) {
+      // Show any partial explanation saved as interrupted, then report the
+      // original error.
+      if (snapshot.course)
+        await call<Snapshot>("snapshot", snapshot.course.id).then(
+          setData,
+          () => undefined,
+        );
+      throw error;
     } finally {
       setStudyResponding(false);
       setStream("");
@@ -2683,12 +2692,13 @@ export default function App() {
                           !data.messages.some(
                             (m) =>
                               m.role === "assistant" && m.status === "complete",
-                          ) && (
+                          ) &&
+                          (data.messages[0]?.role === "assistant" ? (
                             <div className="retry-explanation" role="status">
                               <span>
                                 {t(
-                                  "This lesson has no complete explanation yet.",
-                                  "Táto lekcia ešte nemá úplné vysvetlenie.",
+                                  "The explanation was interrupted.",
+                                  "Vysvetlenie bolo prerušené.",
                                 )}
                               </span>
                               <button
@@ -2704,7 +2714,28 @@ export default function App() {
                                 )}
                               </button>
                             </div>
-                          )}
+                          ) : (
+                            <div className="retry-explanation" role="status">
+                              <span>
+                                {t(
+                                  "This lesson has not been explained yet.",
+                                  "Táto lekcia ešte nebola vysvetlená.",
+                                )}
+                              </span>
+                              <button
+                                className="secondary"
+                                onClick={() =>
+                                  void run(() => explain(data, true))
+                                }
+                              >
+                                <Sparkles size={14} aria-hidden="true" />
+                                {t(
+                                  "Explain this lesson",
+                                  "Vysvetli túto lekciu",
+                                )}
+                              </button>
+                            </div>
+                          ))}
                         {studyResponding && (
                           <article className="message assistant">
                             <div className="message-author">
@@ -2791,18 +2822,23 @@ export default function App() {
                               ? t("Mark incomplete", "Označiť ako nedokončenú")
                               : t("Needs review", "Zopakovať neskôr")}
                           </button>
-                          <button
-                            className="check-button"
-                            disabled={busy}
-                            title={t(
-                              "A short quiz on this lesson. It never changes your progress.",
-                              "Krátky kvíz z tejto lekcie. Nikdy nemení tvoj postup.",
-                            )}
-                            onClick={() => void openQuiz()}
-                          >
-                            <ListChecks size={15} aria-hidden="true" />
-                            {t("Check my understanding", "Over si porozumenie")}
-                          </button>
+                          {data.messages.length > 0 && (
+                            <button
+                              className="check-button"
+                              disabled={busy}
+                              title={t(
+                                "A short quiz on this lesson. It never changes your progress.",
+                                "Krátky kvíz z tejto lekcie. Nikdy nemení tvoj postup.",
+                              )}
+                              onClick={() => void openQuiz()}
+                            >
+                              <ListChecks size={15} aria-hidden="true" />
+                              {t(
+                                "Check my understanding",
+                                "Over si porozumenie",
+                              )}
+                            </button>
+                          )}
                           <button
                             className="next-button"
                             disabled={busy}

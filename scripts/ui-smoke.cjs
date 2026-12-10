@@ -16,7 +16,7 @@ const root = join(__dirname, "..");
 const temp = mkdtempSync(join(tmpdir(), "studyflow-native-"));
 app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
-let nextResponse, pauseStream;
+let nextResponse, pauseStream, failAfterDelta;
 let quizData;
 let topicTest = false;
 let codeFileSelection = null,
@@ -187,6 +187,10 @@ app
           `${prompt.includes("Respond in Slovak") ? "Slovenská odpoveď" : "English answer"}\n\n**Clear explanation**\n\n\`\`\`typescript\nconst answer = 42;\n\`\`\`\n\n\\(x^2 + 1\\)`;
         for (const part of [response.slice(0, 20), response.slice(20)]) {
           delta(part);
+          if (failAfterDelta) {
+            failAfterDelta = false;
+            throw new Error("Simulated stream failure.");
+          }
           if (pauseStream) await pauseStream;
           await new Promise((r) => setTimeout(r, 35));
         }
@@ -572,7 +576,7 @@ app
       },
       {
         title: "Linear algebra",
-        lessons: ["Vectors", "Matrices"].map((title) => ({
+        lessons: ["Vectors", "Matrices", "Determinants"].map((title) => ({
           title,
           objective: title,
           references: ["Page 1"],
@@ -617,7 +621,8 @@ app
     );
     assert.equal(await evaluate("!!document.querySelector('.undo')"), false);
     assert.equal(instructions.length, beforeOverviewAI);
-    // "Let me choose" lesson start: navigation does not request an explanation.
+    // "Let me choose" lesson start: navigation does not request an explanation,
+    // and the start screen offers the warm-up instead of a duplicate quiz button.
     store.setting("lessonStart", "choose");
     await click(".lesson-open", 0);
     await waitFor(
@@ -625,26 +630,43 @@ app
       "choose mode shows the lesson start screen",
     );
     assert.equal(instructions.length, beforeOverviewAI);
+    assert.equal(await evaluate("!!document.querySelector('.check-button')"), false);
     await textButton("Vysvetli túto lekciu");
     await waitFor(
-      "document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
+      "document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin') && !!document.querySelector('.check-button')",
     );
     assert.equal(instructions.length, beforeOverviewAI + 1);
-    // An interrupted explanation in choose mode keeps an explicit retry.
-    const matrices = other.lessons[1].id;
-    store.addMessage(matrices, "assistant", "Partial explanation", "interrupted");
+    // A streamed explanation that fails shows its retry without reopening.
     await click(".lesson-open", 1);
     await waitFor(
-      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.retry-explanation') && !document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
-      "interrupted explanation offers a retry",
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Matrices' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 1);
+    failAfterDelta = true;
+    await textButton("Vysvetli túto lekciu");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Skúsiť vysvetlenie znova' && document.querySelectorAll('.messages .message').length === 1 && !document.querySelector('.messages .spin')",
+      "interrupted explanation offers a retry immediately",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 2);
     await click(".retry-explanation button");
     await waitFor(
       "document.querySelectorAll('.messages .message').length === 2 && !document.querySelector('.retry-explanation') && !document.querySelector('.messages .spin')",
       "retry produces a complete explanation",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 2);
+    assert.equal(instructions.length, beforeOverviewAI + 3);
+    // A failed question without any explanation attempt offers Explain, not Retry.
+    await click(".lesson-open", 2);
+    await waitFor(
+      "document.querySelector('.lesson-heading h1')?.textContent === 'Determinants' && !!document.querySelector('.lesson-start') && !document.querySelector('.messages .spin')",
+    );
+    failAfterDelta = true;
+    await fill(".composer textarea", "What is a determinant?");
+    await click(".composer button[type=submit]");
+    await waitFor(
+      "document.querySelector('.retry-explanation button')?.textContent.trim() === 'Vysvetli túto lekciu' && !document.querySelector('.messages .spin')",
+      "unanswered question offers an explanation, not a retry",
+    );
+    assert.equal(instructions.length, beforeOverviewAI + 4);
     store.setting("lessonStart", "explain");
     // Return to OOP through its review item; Undo belongs to OOP again.
     await textButton("Prehľad");
@@ -654,7 +676,7 @@ app
       "document.querySelector('.lesson-heading h1')?.textContent === 'Properties' && !!document.querySelector('.status-pill.review') && !document.querySelector('.messages .spin')",
       "review item opens its lesson",
     );
-    assert.equal(instructions.length, beforeOverviewAI + 2);
+    assert.equal(instructions.length, beforeOverviewAI + 4);
     store.mark(two, twoStatus);
     await click(".lesson-open", 0);
     await waitFor(
