@@ -17,7 +17,7 @@ npm run package:win   # installer in release/, nothing is published
 ## Rules
 
 - Before calling a change done, follow [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) and say what you saw.
-- Only on the owner's request: `npm run release` (every installed copy updates itself from it) and `node scripts/start.cjs --acceptance` or `--acceptance-normal` (they use the owner's ChatGPT allowance).
+- Only on the owner's request: `npm run release` (every installed copy updates itself from it) and anything that uses the owner's ChatGPT account: `scripts/start.cjs` with any `--acceptance…` flag or `--diagnose-connection`, and `npm run test:release` without `--local-update`.
 - Never open, change or copy the data in `%APPDATA%/StudyFlow/`. Tests use their own temporary profile.
 - A change of the database needs a migration that keeps existing courses, chats and progress, and a test for it.
-- Interface texts exist in English and Slovak (`src/localization.ts`). Change both.
+- Interface texts exist in English and Slovak (`src/localization.ts` and texts written directly in `ui/`). Change both.
