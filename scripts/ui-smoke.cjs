@@ -13,6 +13,7 @@ const { pathToFileURL } = require("node:url");
 const { tmpdir } = require("node:os");
 const { randomUUID } = require("node:crypto");
 const root = join(__dirname, "..");
+mkdirSync(join(root, "artifacts"), { recursive: true });
 const temp = mkdtempSync(join(tmpdir(), "studyflow-native-"));
 app.setPath("userData", join(temp, "profile"));
 let window, store, changeZoom;
@@ -863,7 +864,6 @@ app
       "sk",
     );
     assert.deepEqual(failures, []);
-    mkdirSync(join(root, "artifacts"), { recursive: true });
     await evaluate(
       "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
     );
